@@ -39,6 +39,8 @@ export async function signInWithDemoRole(role) {
 
 export const signOutUser = () => signOut(auth);
 
+export const refreshCurrentUserToken = () => auth.currentUser?.getIdToken(true);
+
 export const onUserChange = cb => onAuthStateChanged(auth, cb);
 
 export function watchRegistrations(onData, onError) {

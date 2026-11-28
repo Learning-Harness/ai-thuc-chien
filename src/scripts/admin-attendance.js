@@ -1,7 +1,7 @@
 import mapboxgl from "mapbox-gl";
 import QRCode from "qrcode";
 import {
-  attendanceExpiry, grantAttendanceRetry, readDocument, replaceAttendanceDocument, reviewAttendanceRecord, saveAttendanceDocument,
+  attendanceExpiry, grantAttendanceRetry, readDocument, refreshCurrentUserToken, replaceAttendanceDocument, reviewAttendanceRecord, saveAttendanceDocument, signOutUser,
   watchAttendanceCurrent, watchAttendanceRecords, watchAttendanceSessions
 } from "../lib/firebase.js";
 import { attendanceQrPayload, formatAttendanceTime } from "../lib/attendance.js";
@@ -119,7 +119,8 @@ export function startAttendanceAdmin(user) {
   }
 
   async function initializeMap() {
-    config = await readDocument("attendance/config").catch(e => { mapErr.textContent = `Không tải được cấu hình GPS: ${e.code || e.message}`; return null; });
+    // Đọc ban đầu chỉ để nạp tâm đã lưu; lỗi kết nối tạm thời không chặn bản đồ hiển thị.
+    config = await readDocument("attendance/config").catch(() => null);
     if (config?.center && Number.isFinite(config.center.latitude) && Number.isFinite(config.center.longitude)) center = config.center;
     $("geofenceRadius").value = config?.radiusMeters ?? "100";
     $("geofenceAccuracy").value = config?.accuracyThresholdMeters ?? "100";
@@ -273,8 +274,22 @@ export function startAttendanceAdmin(user) {
     if (current?.active) return;
     const { classId, sessionIndex, session } = currentSelection();
     if (!session) { err.textContent = "Chọn lớp và buổi học hợp lệ."; return; }
+    try {
+      await refreshCurrentUserToken();
+      config = await readDocument("attendance/config");
+    } catch (e) {
+      if (import.meta.env.DEV && e.code === "auth/invalid-refresh-token") {
+        await signOutUser();
+        $("loginErr").textContent = "Phiên đăng nhập Auth Emulator đã hết hạn. Đăng nhập nhanh · Quản trị rồi thử lại.";
+        return;
+      }
+      err.textContent = e.code === "unavailable"
+        ? "Không kết nối được Firestore Emulator. Hãy dùng cùng địa chỉ host với emulator (ví dụ http://192.168.1.3:5173) hoặc khởi động npm run emulators:lan."
+        : `Không đọc được cấu hình GPS: ${e.code || e.message}`;
+      return;
+    }
     if (!config?.center || !Number.isFinite(config.radiusMeters) || !Number.isFinite(config.accuracyThresholdMeters)) {
-      err.textContent = "Hãy đặt tâm bản đồ và lưu cấu hình GPS trước khi mở phiên.";
+      err.textContent = "Chưa lưu cấu hình GPS. Hãy đặt tâm trên bản đồ, bấm Lưu cấu hình GPS rồi mới Bắt đầu để tạo mã QR.";
       return;
     }
     const sessionId = crypto.randomUUID();
