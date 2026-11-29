@@ -88,8 +88,19 @@ export const watchClassAttendanceSessions = (classId, onData, onError) =>
 export const watchStudentAttendanceRecords = (classId, email, onData, onError) =>
   onSnapshot(query(collection(db, "attendanceRecords"), where("classId", "==", classId), where("studentEmail", "==", email)), snap => onData(rows(snap)), onError);
 
-export const watchAttendanceRecords = (sessionId, onData, onError) =>
-  onSnapshot(query(collection(db, "attendanceRecords"), where("sessionId", "==", sessionId)), snap => onData(rows(snap)), onError);
+// Bản ghi điểm danh và danh sách sinh viên của một lớp. Giảng viên chỉ được truy vấn có lọc classId == lớp mình (firestore.rules).
+export const watchClassAttendanceRecords = (classId, onData, onError) =>
+  onSnapshot(query(collection(db, "attendanceRecords"), where("classId", "==", classId)), snap => onData(rows(snap)), onError);
+
+export const watchClassStudents = (classId, onData, onError) =>
+  onSnapshot(query(collection(db, "students"), where("classId", "==", classId)), snap => onData(rows(snap)), onError);
+
+// Một listener cho mỗi lớp (vd. watchClassStudents), gộp kết quả các lớp lại thành một mảng
+export function watchEachClass(watch, classIds, onData, onError) {
+  const byClass = new Map();
+  const stops = classIds.map(id => watch(id, list => { byClass.set(id, list); onData([...byClass.values()].flat()); }, onError));
+  return () => stops.forEach(stop => stop());
+}
 
 export const watchDocument = (path, onData, onError) => onSnapshot(doc(db, path), snap => onData(snap.exists() ? snap.data() : null), onError);
 

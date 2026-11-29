@@ -1,4 +1,5 @@
-import { signInWithGoogle, signInWithDemoRole, signOutUser, onUserChange, watchRegistrations } from "./lib/firebase.js";
+import { signInWithGoogle, signInWithDemoRole, signOutUser, onUserChange, readDocument, watchRegistrations } from "./lib/firebase.js";
+import { CLASSES } from "./scripts/course.js";
 import { isAdminEmail } from "./lib/admins.js";
 import { enhanceSelects } from "./components/dropdown.js";
 import { createSidebar } from "./components/sidebar.js";
@@ -13,6 +14,9 @@ const showView = id => views.forEach(v => { $(v).hidden = v !== id; });
 
 let all = [], stopWatch = null, stopSchedule = null, stopAttendance = null, stopAttendanceReport = null;
 let adminUser = null, attendanceLoad = 0, attendanceReportLoad = 0;
+// null = admin (mọi lớp); mảng id lớp = giảng viên, chỉ thấy Điểm danh và Báo cáo của các lớp đó (gán ở mục Lớp)
+let staffClasses = null, userGen = 0;
+const ADMIN_ONLY = ["dang-ky", "sinh-vien", "lop"];
 
 const toDate = ts => (ts && typeof ts.toDate === "function" ? ts.toDate() : null);
 const fmtDate = ts => { const d = toDate(ts); return d ? d.toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" }) : "—"; };
@@ -108,7 +112,7 @@ function loadAttendancePanel() {
   if (!adminUser || stopAttendance) return;
   const load = ++attendanceLoad;
   import("./scripts/admin-attendance.js").then(({ startAttendanceAdmin }) => {
-    if (load === attendanceLoad && adminUser && !stopAttendance) stopAttendance = startAttendanceAdmin(adminUser);
+    if (load === attendanceLoad && adminUser && !stopAttendance) stopAttendance = startAttendanceAdmin(adminUser, staffClasses);
   }).catch(e => { $("attendanceErr").textContent = `Không mở được chức năng điểm danh: ${e.message}`; });
 }
 
@@ -116,14 +120,24 @@ function loadAttendanceReport() {
   if (!adminUser || stopAttendanceReport) return;
   const load = ++attendanceReportLoad;
   import("./scripts/admin-attendance-report.js").then(({ startAttendanceReport }) => {
-    if (load === attendanceReportLoad && adminUser && !stopAttendanceReport) stopAttendanceReport = startAttendanceReport();
+    if (load === attendanceReportLoad && adminUser && !stopAttendanceReport) stopAttendanceReport = startAttendanceReport(staffClasses);
   }).catch(e => { $("attendanceReportErr").textContent = `Không mở được báo cáo: ${e.message}`; });
 }
 
-onUserChange(user => {
+// Lớp được gán cho email này ở attendance/teachers; người không phải giảng viên bị rules từ chối đọc → không có lớp nào
+async function teacherClassesOf(email) {
+  try {
+    const teachers = await readDocument("attendance/teachers");
+    return (teachers?.byEmail?.[String(email || "").toLowerCase()] || []).filter(id => CLASSES[id]);
+  } catch { return []; }
+}
+
+onUserChange(async user => {
+  const my = ++userGen;
   if (stopWatch) { stopWatch(); stopWatch = null; }
   if (stopSchedule) { stopSchedule(); stopSchedule = null; }
   adminUser = null;
+  staffClasses = null;
   attendanceLoad++;
   attendanceReportLoad++;
   if (stopAttendance) { stopAttendance(); stopAttendance = null; }
@@ -131,10 +145,24 @@ onUserChange(user => {
   $("who").hidden = !user;
   if (!user) { showView("vLogin"); return; }
   $("whoMail").textContent = user.email;
-  if (!isAdminEmail(user.email)) { $("deniedMail").textContent = user.email; showView("vDenied"); return; }
+  if (isAdminEmail(user.email)) {
+    nav.setHidden(ADMIN_ONLY, false);
+    adminUser = user;
+    showView("vList");
+    startWatch(user);
+    return;
+  }
+  showView("vLoading");
+  const classes = await teacherClassesOf(user.email);
+  if (my !== userGen) return;
+  if (!classes.length) { $("deniedMail").textContent = user.email; showView("vDenied"); return; }
+  // Giảng viên: chỉ mục Điểm danh và Báo cáo, dữ liệu giới hạn ở lớp được gán (firestore.rules chặn phần còn lại)
+  staffClasses = classes;
   adminUser = user;
   showView("vList");
-  startWatch(user);
+  nav.setHidden(ADMIN_ONLY, true); // đang ở mục bị ẩn thì tự chuyển sang Điểm danh
+  if (nav.current === "diem-danh") loadAttendancePanel();
+  if (nav.current === "bao-cao-diem-danh") loadAttendanceReport();
 });
 
 $("signInBtn").addEventListener("click", async () => {

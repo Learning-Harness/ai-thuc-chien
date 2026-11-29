@@ -92,9 +92,26 @@ service cloud.firestore {
     }
 
     // Sinh viên chỉ được điền MSSV khi ô đó đang trống, không sửa được trường nào khác
+    // Giảng viên điểm danh: attendance/teachers = { byEmail: { "<email>": ["modern", …] } }, chỉ admin ghi (mục Lớp trên /admin).
+    // Giảng viên chỉ làm việc với lớp được gán: mở/kết thúc phiên, xoay mã QR, xem và duyệt bản ghi, xem danh sách sinh viên lớp đó.
+    function teacherClasses() {
+      let path = /databases/$(database)/documents/attendance/teachers;
+      return exists(path) ? get(path).data.get('byEmail', {}).get(myEmail(), []) : [];
+    }
+
+    function isTeacher() {
+      return signedIn() && teacherClasses().size() > 0;
+    }
+
+    function isTeacherOf(classId) {
+      return signedIn() && classId in teacherClasses();
+    }
+
     match /students/{email} {
       allow get: if isAdmin() || (signedIn() && myEmail() == email);
-      allow list, create, delete: if isAdmin();
+      // Giảng viên đọc danh sách lớp mình (truy vấn phải lọc classId == lớp đó)
+      allow list: if isAdmin() || isTeacherOf(resource.data.classId);
+      allow create, delete: if isAdmin();
       // Sinh viên tự kiểm tra và sửa thông tin của mình (trang /lich, bước Kiểm tra thông tin).
       // Chỉ kiểm tra trường nào thực sự đổi, để dữ liệu cũ (vd. ngành trống) không chặn việc sửa trường khác.
       allow update: if isAdmin() || (signedIn() && myEmail() == email
@@ -177,32 +194,44 @@ service cloud.firestore {
     }
 
     match /attendance/{docId} {
-      allow get: if isAdmin() || (docId == 'config' && isListed())
+      allow get: if isAdmin() || (docId == 'config' && (isListed() || isTeacher()))
+        || (docId == 'teachers' && isTeacher())
         || (docId == 'current' && isListed()
           && (!exists(/databases/$(database)/documents/attendance/current)
-            || resource.data.classId == myStudentClass()));
+            || resource.data.classId == myStudentClass()))
+        // Slot phiên chung đời cũ: transaction mở phiên luôn đọc nó, kể cả khi nó thuộc lớp khác
+        // (chặn ở đây thì giảng viên không mở được phiên nào), nên giảng viên được đọc dù classId là gì
+        || (docId == 'current' && isTeacher());
       allow list: if false;
       allow create, update, delete: if isAdmin();
     }
 
     match /attendanceCurrent/{classId} {
-      allow get: if isAdmin() || (isListed() && classId == myStudentClass());
+      allow get: if isAdmin() || (isListed() && classId == myStudentClass()) || isTeacherOf(classId);
       allow list: if isAdmin();
-      allow create, update, delete: if isAdmin();
+      allow create, update: if isAdmin() || (isTeacherOf(classId) && request.resource.data.classId == classId);
+      allow delete: if isAdmin();
     }
 
     match /attendanceSessions/{sessionId} {
-      allow get: if isAdmin() || (isListed() && resource.data.classId == myStudentClass());
-      allow list: if isAdmin() || (isListed() && resource.data.classId == myStudentClass());
-      allow create, update, delete: if isAdmin();
+      allow get, list: if isAdmin() || (isListed() && resource.data.classId == myStudentClass())
+        || isTeacherOf(resource.data.classId);
+      allow create: if isAdmin() || isTeacherOf(request.resource.data.classId);
+      allow update: if isAdmin()
+        || (isTeacherOf(resource.data.classId) && request.resource.data.classId == resource.data.classId);
+      allow delete: if isAdmin();
     }
 
     match /attendanceRecords/{recordId} {
+      // Id là "{sessionId}_{email}"; sessionId là UUID (không có "_"), nên phần sau dấu "_" đầu tiên là email, kể cả email có "_".
+      // So theo id (không theo resource.data) để sinh viên vẫn theo dõi được bản ghi của mình khi bản ghi chưa tồn tại.
       allow get: if isAdmin() || (isListed()
-        && recordId.split('_').size() == 2 && recordId.split('_')[1] == myEmail());
+        && recordId == recordId.split('_')[0] + '_' + myEmail())
+        || isTeacherOf(resource.data.classId);
       allow list: if isAdmin() || (isListed()
         && resource.data.classId == myStudentClass()
-        && resource.data.studentEmail == myEmail());
+        && resource.data.studentEmail == myEmail())
+        || isTeacherOf(resource.data.classId);
       allow create: if isListed()
         && request.resource.data.keys().hasOnly(['sessionId', 'classId', 'studentEmail', 'studentName', 'status', 'gpsResult', 'accuracyMeters', 'token', 'submittedAt', 'attemptCount'])
         && request.resource.data.keys().hasAll(['sessionId', 'classId', 'studentEmail', 'studentName', 'status', 'gpsResult', 'accuracyMeters', 'token', 'submittedAt', 'attemptCount'])
@@ -217,8 +246,9 @@ service cloud.firestore {
         && request.resource.data.submittedAt == request.time
         && recordId == request.resource.data.sessionId + '_' + myEmail()
         && validCurrentAttendanceQr(request.resource.data);
-      allow update: if (isAdmin() && validAdminAttendanceReview())
-        || (isAdmin() && validAdminRetryGrant())
+      // Admin hoặc giảng viên của lớp đó duyệt ngoại lệ / cho điểm danh lại (các hàm valid* chặn đổi classId và các trường khác)
+      allow update: if ((isAdmin() || isTeacherOf(resource.data.classId)) && validAdminAttendanceReview())
+        || ((isAdmin() || isTeacherOf(resource.data.classId)) && validAdminRetryGrant())
         || (isListed()
           && resource.data.retryAllowed == true
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'gpsResult', 'accuracyMeters', 'token', 'submittedAt', 'retryAllowed', 'attemptCount'])

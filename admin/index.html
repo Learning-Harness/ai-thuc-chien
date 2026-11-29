@@ -40,7 +40,7 @@
 
   <section class="card center" id="vDenied" hidden>
     <h1>Không có quyền truy cập</h1>
-    <p class="muted">Tài khoản <b id="deniedMail"></b> không nằm trong danh sách quản trị.</p>
+    <p class="muted">Tài khoản <b id="deniedMail"></b> không nằm trong danh sách quản trị hay giảng viên điểm danh.</p>
     <button class="btn btn-primary" type="button" id="switchBtn">Đăng nhập tài khoản khác</button>
   </section>
 
@@ -141,7 +141,7 @@
         <div class="tools attendance-tools">
           <select id="attendanceClass" aria-label="Lớp học"></select>
           <select id="attendanceSession" aria-label="Buổi học"></select>
-          <button class="btn btn-primary" id="attendanceStart" type="button">Bắt đầu</button>
+          <button class="btn btn-primary" id="attendanceStart" type="button" disabled>Bắt đầu</button>
           <button class="btn btn-danger" id="attendanceEnd" type="button" disabled>Kết thúc</button>
         </div>
         <p class="err" id="attendanceErr" role="alert"></p>
@@ -178,7 +178,7 @@
         </div>
       </dialog>
 
-      <section class="attendance-card">
+      <section class="attendance-card" id="attendanceGeofence">
         <h2>Phạm vi GPS của khuôn viên</h2>
         <p class="muted">Bấm lên bản đồ để đặt tâm, hoặc kéo điểm tâm. Tọa độ thiết bị sinh viên không được lưu.</p>
         <p class="err" id="mapErr" role="alert"></p>
@@ -253,7 +253,7 @@
 
       <section class="attendance-card attendance-report-card">
         <div class="attendance-report-heading">
-          <div><h2>Tổng hợp theo ngày và slot</h2><p class="muted">Mỗi dòng là một buổi trong lịch; số liệu lấy theo phiên mở gần nhất.</p></div>
+          <div><h2>Tổng hợp theo ngày và slot</h2><p class="muted">Mỗi dòng là một buổi trong lịch; nếu buổi được mở nhiều lần, số liệu gộp mọi lần mở (mỗi sinh viên lấy kết quả tốt nhất).</p></div>
           <span class="attendance-report-count" id="attendanceReportSlotCount"></span>
         </div>
         <div class="table-wrap attendance-report-table-wrap">

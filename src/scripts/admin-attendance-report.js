@@ -1,5 +1,8 @@
-import { watchAttendanceSessions, watchCollection } from "../lib/firebase.js";
+import {
+  watchAttendanceSessions, watchClassAttendanceRecords, watchClassAttendanceSessions, watchClassStudents, watchCollection, watchEachClass
+} from "../lib/firebase.js";
 import { downloadXlsx } from "../lib/xlsx.js";
+import { bestRecordByStudent } from "../lib/attendance.js";
 import { CLASSES } from "./course.js";
 import "../styles/attendance.css";
 
@@ -29,33 +32,36 @@ const GPS_LABELS = {
   unavailable: "Không lấy được GPS"
 };
 
-export function startAttendanceReport() {
+// classIds: các lớp giảng viên được gán; bỏ trống (admin) là mọi lớp
+export function startAttendanceReport(classIds = null) {
   let sessions = [], attendanceRecords = [], students = [], selectedSlotKey = "";
   const stops = [];
   const listeners = new AbortController();
+  const isAdmin = !classIds;
+  const allowed = Object.entries(CLASSES).filter(([classId]) => isAdmin || classIds.includes(classId));
 
-  if ($("attendanceReportClass").options.length === 1) {
-    for (const [classId, cls] of Object.entries(CLASSES)) {
-      $("attendanceReportClass").add(new Option(cls.name, classId));
-    }
-    const dates = [...new Set(Object.values(CLASSES).flatMap(cls => cls.sessions.map(session => session.date)))].sort();
-    for (const date of dates) $("attendanceReportDate").add(new Option(`${dayLabel(date)} · ${dateLabel(date)}`, date));
-  }
+  // Dựng lại bộ lọc mỗi lần mở (đổi tài khoản admin ↔ giảng viên thì danh sách lớp khác nhau)
+  $("attendanceReportClass").replaceChildren(new Option(isAdmin ? "Tất cả lớp" : "Tất cả lớp của tôi", ""),
+    ...allowed.map(([classId, cls]) => new Option(cls.name, classId)));
+  const dates = [...new Set(allowed.flatMap(([, cls]) => cls.sessions.map(session => session.date)))].sort();
+  $("attendanceReportDate").replaceChildren(new Option("Tất cả ngày", ""),
+    ...dates.map(date => new Option(`${dayLabel(date)} · ${dateLabel(date)}`, date)));
 
   function buildSlots() {
     const sortedSessions = [...sessions].sort((a, b) => timestampMs(b.startedAt) - timestampMs(a.startedAt));
-    return Object.entries(CLASSES).flatMap(([classId, cls]) => cls.sessions.map((scheduled, sessionIndex) => {
+    return allowed.flatMap(([classId, cls]) => cls.sessions.map((scheduled, sessionIndex) => {
       const runs = sortedSessions.filter(run => run.classId === classId && Number(run.sessionIndex) === sessionIndex);
       const latest = runs[0] || null;
       const slotKey = `${classId}:${sessionIndex}`;
-      const slotRecords = latest ? attendanceRecords.filter(record => record.sessionId === latest.sessionId) : [];
-      const recordsByEmail = new Map(slotRecords.map(record => [emailKey(record.studentEmail), record]));
+      // Gộp bản ghi của mọi lần mở buổi này: lỡ kết thúc rồi mở lại không làm mất lượt đã quét
+      const runIds = new Set(runs.map(run => run.sessionId));
+      const recordsByEmail = bestRecordByStudent(attendanceRecords.filter(record => runIds.has(record.sessionId)));
       const roster = students
         .filter(student => student.classId === classId)
         .sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "vi"));
       const details = roster.map(student => detailForStudent(student, recordsByEmail.get(emailKey(student.email || student.id)), latest));
       const rosterEmails = new Set(roster.map(student => emailKey(student.email || student.id)));
-      for (const record of slotRecords) {
+      for (const record of recordsByEmail.values()) {
         if (!rosterEmails.has(emailKey(record.studentEmail))) details.push(detailForStudent({
           id: record.studentEmail,
           email: record.studentEmail,
@@ -232,7 +238,7 @@ export function startAttendanceReport() {
       `${slot.scheduled.from}–${slot.scheduled.to}`,
       slot.scheduled.room,
       slot.scheduled.topic,
-      slot.latest?.sessionId || "",
+      item.record?.sessionId || slot.latest?.sessionId || "",
       item.student.name || item.name,
       item.email,
       item.studentId,
@@ -290,8 +296,10 @@ export function startAttendanceReport() {
     const summaryColumns = ["Ngày", "Thứ", "Lớp", "Buổi", "Thời gian", "Phòng", "Chủ đề", "Trạng thái phiên", "Số lần mở", "Session ID gần nhất", "Sĩ số", "Có mặt", "Ngoại lệ", "Chờ điểm danh lại", "Bị từ chối", "Chưa có bản ghi", "Tỷ lệ có mặt"];
     const detailColumns = ["Ngày", "Thứ", "Lớp", "Buổi", "Thời gian", "Phòng", "Chủ đề", "Session ID", "Họ tên", "Email", "MSSV", "Kết quả", "GPS", "Sai số GPS (m)", "Ghi nhận lúc", "Số lượt", "Được thử lại", "Lý do thử lại", "Ghi chú admin", "Lịch sử lượt thử"];
     const sessionColumns = ["Ngày", "Lớp", "Buổi", "Thời gian", "Phòng", "Chủ đề", "Session ID", "Trạng thái", "Bắt đầu lúc", "Kết thúc lúc", "Mở bởi", "Kết thúc bởi"];
-    const today = new Date().toISOString().slice(0, 10);
-    downloadXlsx(`Bao cao diem danh - ${today}`, [
+    // Ngày theo giờ máy (dd-mm-yyyy) như các file Excel khác; toISOString là giờ UTC, trước 7h sáng sẽ ra ngày hôm trước
+    const now = new Date();
+    const today = [now.getDate(), now.getMonth() + 1].map(n => String(n).padStart(2, "0")).join("-") + `-${now.getFullYear()}`;
+    downloadXlsx(`Báo cáo điểm danh - AI Thực Chiến FA26 (${today})`, [
       { name: "Tổng hợp slot", title: "BÁO CÁO ĐIỂM DANH · TỔNG HỢP", info: filters, columns: summaryColumns.map((label, i) => ({ label, center: [3, 8, 10, 11, 12, 13, 14, 15, 16].includes(i) })), rows: summaryRows },
       { name: "Chi tiết sinh viên", title: "BÁO CÁO ĐIỂM DANH · CHI TIẾT SINH VIÊN", info: filters, columns: detailColumns.map((label, i) => ({ label, center: [3, 13, 15, 16].includes(i) })), rows: detailRows },
       { name: "Lịch sử phiên", title: "BÁO CÁO ĐIỂM DANH · LỊCH SỬ MỞ PHIÊN", info: filters, columns: sessionColumns.map((label, i) => ({ label, center: [2, 7].includes(i) })), rows: sessionRows }
@@ -304,15 +312,16 @@ export function startAttendanceReport() {
   $("attendanceReportStudentSearch").addEventListener("input", () => renderDetails(visibleSlots(buildSlots()).find(slot => slot.key === selectedSlotKey) || null), { signal: listeners.signal });
   $("attendanceReportExport").addEventListener("click", exportReport, { signal: listeners.signal });
 
-  stops.push(watchAttendanceSessions(rows => { sessions = rows; render(); $("attendanceReportErr").textContent = ""; }, e => {
-    $("attendanceReportErr").textContent = `Không tải được lịch sử phiên: ${e.code || e.message}`;
-  }));
-  stops.push(watchCollection("attendanceRecords", rows => { attendanceRecords = rows; render(); $("attendanceReportErr").textContent = ""; }, e => {
-    $("attendanceReportErr").textContent = `Không tải được bản ghi điểm danh: ${e.code || e.message}`;
-  }));
-  stops.push(watchCollection("students", rows => { students = rows; render(); $("attendanceReportErr").textContent = ""; }, e => {
-    $("attendanceReportErr").textContent = `Không tải được danh sách lớp: ${e.code || e.message}`;
-  }));
+  // Admin đọc cả collection; giảng viên chỉ được truy vấn theo từng lớp mình (firestore.rules)
+  const classIdsAllowed = allowed.map(([classId]) => classId);
+  const watchAll = (adminWatch, classWatch, onRows, label) => {
+    const onData = rows => { onRows(rows); render(); $("attendanceReportErr").textContent = ""; };
+    const onError = e => { $("attendanceReportErr").textContent = `Không tải được ${label}: ${e.code || e.message}`; };
+    stops.push(isAdmin ? adminWatch(onData, onError) : watchEachClass(classWatch, classIdsAllowed, onData, onError));
+  };
+  watchAll(watchAttendanceSessions, watchClassAttendanceSessions, rows => { sessions = rows; }, "lịch sử phiên");
+  watchAll((onData, onError) => watchCollection("attendanceRecords", onData, onError), watchClassAttendanceRecords, rows => { attendanceRecords = rows; }, "bản ghi điểm danh");
+  watchAll((onData, onError) => watchCollection("students", onData, onError), watchClassStudents, rows => { students = rows; }, "danh sách lớp");
   render();
   return () => {
     listeners.abort();

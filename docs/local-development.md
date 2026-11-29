@@ -19,14 +19,21 @@ Khi chạy bằng `npm run dev`, Firebase Auth và Firestore được chuyển s
 ## 2. Chuẩn bị máy
 
 1. Cài Node.js phiên bản 20 trở lên và npm.
-2. Clone repository rồi mở terminal tại thư mục gốc `ai-thuc-chien` (thư mục có `package.json`).
-3. Cài dependencies:
+2. Cài **Java (JDK) 21 trở lên**. Firestore Emulator chạy trên Java; thiếu Java thì `npm run emulators` dừng ngay với lỗi không tìm thấy `java`. Kiểm tra bằng:
+
+   ```powershell
+   java -version
+   ```
+
+   Không cần cài Firebase CLI riêng: `npm run emulators` gọi `npx -y firebase-tools`, lần chạy đầu tự tải Firebase CLI (cần mạng, mất khoảng một phút). Nếu đã cài sẵn `npm i -g firebase-tools` thì vẫn dùng được.
+3. Clone repository rồi mở terminal tại thư mục gốc `ai-thuc-chien` (thư mục có `package.json`).
+4. Cài dependencies:
 
    ```powershell
    npm ci
    ```
 
-4. Nếu cần bản đồ trong trang cấu hình điểm danh, sao chép `.env.example` thành `.env.local`, rồi thay giá trị mẫu bằng **Mapbox public access token** bắt đầu bằng `pk.`:
+5. Nếu cần bản đồ trong trang cấu hình điểm danh, sao chép `.env.example` thành `.env.local`, rồi thay giá trị mẫu bằng **Mapbox public access token** bắt đầu bằng `pk.`:
 
    ```powershell
    Copy-Item .env.example .env.local
@@ -131,6 +138,10 @@ Nếu điện thoại không kết nối được, xác nhận cả hai thiết 
 **Giới hạn camera/GPS:** HTTP qua IP LAN thường không phải secure context, nên trình duyệt điện thoại có thể chặn camera hoặc định vị. Trang có thể mở được nhưng quét QR/GPS vẫn thất bại. Muốn thử trên điện thoại thật cần một cấu hình HTTPS được thiết bị tin cậy và HTTPS endpoint phù hợp cho cả website lẫn emulator; các script LAN hiện tại chỉ cấu hình HTTP, không tự tạo HTTPS.
 
 ## 8. Lỗi thường gặp
+
+### `npm run emulators` báo thiếu Java hoặc `Could not spawn java`
+
+Firestore Emulator cần Java (JDK) 21 trở lên. Cài JDK, mở terminal mới rồi chạy `java -version` để chắc lệnh `java` đã có trong PATH, sau đó chạy lại `npm run emulators`.
 
 ### `Auth or Firestore emulator is not reachable`
 

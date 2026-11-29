@@ -2,9 +2,9 @@ import mapboxgl from "mapbox-gl";
 import QRCode from "qrcode";
 import {
   attendanceExpiry, createAttendanceSession, grantAttendanceRetry, readDocument, refreshCurrentUserToken, reviewAttendanceRecord, rotateAttendanceQr, saveAttendanceDocument, signOutUser,
-  watchAttendanceCurrent, watchAttendanceRecords, watchAttendanceSessions
+  watchAttendanceCurrent, watchAttendanceSessions, watchClassAttendanceRecords, watchClassAttendanceSessions, watchEachClass
 } from "../lib/firebase.js";
-import { attendanceQrPayload, formatAttendanceTime } from "../lib/attendance.js";
+import { attendanceQrPayload, bestRecordByStudent, formatAttendanceTime } from "../lib/attendance.js";
 import { wireDialog } from "../components/dialog.js";
 import { CLASSES } from "./course.js";
 
@@ -88,16 +88,25 @@ function circleFeature(center, radius) {
   return { type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [coords] } };
 }
 
-export function startAttendanceAdmin(user) {
+// classIds: các lớp giảng viên được gán; bỏ trống (admin) là mọi lớp. Giảng viên không thấy phần cấu hình GPS (chỉ admin ghi).
+export function startAttendanceAdmin(user, classIds = null) {
   const classSelect = $("attendanceClass"), sessionSelect = $("attendanceSession");
   const err = $("attendanceErr"), mapErr = $("mapErr");
-  let current = null, currentByClass = new Map(), loadedCurrentClasses = new Set(), sessions = [], records = [], config = null, center = null;
+  const isAdmin = !classIds;
+  const allowedClasses = (classIds || Object.keys(CLASSES)).filter(id => CLASSES[id]);
+  let current = null, currentByClass = new Map(), loadedCurrentClasses = new Set(), sessions = [], config = null, center = null;
+  let recordsClassId = "", classRecords = [];
   let qrDataUrl = "", qrRenderVersion = 0;
   let activeQrRotationSeconds = 60, openQrAfterStart = false;
   let map = null, marker = null, currentWatchers = [], stopSessions = null, stopRecords = null;
-  let timer = null, rotatingSessions = new Set(), watchedSessionId = "", renderedSessionId = "";
+  let timer = null, rotatingSessions = new Set(), watchedSessionIds = [], renderedSessionId = "";
+  // Gỡ mọi listener khi đổi tài khoản, để lần mở sau (vd. admin rồi giảng viên trên cùng tab) không gắn trùng
+  const listeners = new AbortController(), { signal } = listeners;
+  const startedMs = session => session.startedAt?.toMillis?.() ?? new Date(session.startedAt || 0).getTime();
 
-  for (const [id, cls] of Object.entries(CLASSES)) classSelect.add(new Option(cls.name, id));
+  $("attendanceGeofence").hidden = !isAdmin;
+  err.textContent = "";
+  classSelect.replaceChildren(...allowedClasses.map(id => new Option(CLASSES[id].name, id)));
   fillSessions();
 
   function fillSessions() {
@@ -125,7 +134,7 @@ export function startAttendanceAdmin(user) {
   }
 
   function watchClassCurrents() {
-    for (const classId of Object.keys(CLASSES)) {
+    for (const classId of allowedClasses) {
       currentWatchers.push(watchAttendanceCurrent(classId, doc => {
         loadedCurrentClasses.add(classId);
         if (doc) currentByClass.set(classId, doc);
@@ -385,14 +394,18 @@ export function startAttendanceAdmin(user) {
     const sessionKey = `${classId}:${sessionIndex}`;
     const matching = sessions.filter(item => item.classId === classId && item.sessionIndex === sessionIndex);
     const latest = matching[0];
-    $("attendanceRecordsMeta").textContent = latest ? `Phiên mở gần nhất: ${formatAttendanceTime(latest.startedAt)} · ${matching.length} lần mở` : "Buổi này chưa có phiên điểm danh.";
-    const target = current?.active && current.classId === classId && current.sessionIndex === sessionIndex ? current : latest;
-    const id = target?.sessionId || "";
-    if (id !== watchedSessionId) {
-      if (stopRecords) stopRecords();
-      watchedSessionId = id;
-      records = [];
-      if (id) stopRecords = watchAttendanceRecords(id, rows => { records = rows; renderRecords(); }, e => { $("attendanceErr").textContent = `Không tải được bản ghi: ${e.code || e.message}`; });
+    $("attendanceRecordsMeta").textContent = latest
+      ? `Phiên mở gần nhất: ${formatAttendanceTime(latest.startedAt)} · ${matching.length} lần mở${matching.length > 1 ? " · bảng gộp kết quả của mọi lần mở" : ""}`
+      : "Buổi này chưa có phiên điểm danh.";
+    // Theo dõi bản ghi của mọi lần mở buổi này (phiên đang chạy có thể chưa kịp vào danh sách sessions)
+    const liveHere = current?.active && current.classId === classId && current.sessionIndex === sessionIndex;
+    watchedSessionIds = [...new Set([liveHere ? current.sessionId : "", ...matching.map(item => item.sessionId)].filter(Boolean))];
+    // Một listener cho bản ghi của cả lớp đang chọn (giảng viên chỉ được truy vấn theo lớp), lọc theo buổi ở renderRecords
+    if (classId && classId !== recordsClassId) {
+      stopRecords?.();
+      recordsClassId = classId;
+      classRecords = [];
+      stopRecords = watchClassAttendanceRecords(classId, rows => { classRecords = rows; renderRecords(); }, e => { $("attendanceErr").textContent = `Không tải được bản ghi: ${e.code || e.message}`; });
     }
     renderRecords();
     if (sessionSelect.dataset.key !== sessionKey) sessionSelect.dataset.key = sessionKey;
@@ -400,7 +413,9 @@ export function startAttendanceAdmin(user) {
 
   function renderRecords() {
     const tbody = $("attendanceRows");
-    tbody.replaceChildren(...records.map(record => {
+    const records = classRecords.filter(record => watchedSessionIds.includes(record.sessionId));
+    const shown = [...bestRecordByStudent(records).values()];
+    tbody.replaceChildren(...shown.map(record => {
       const tr = document.createElement("tr");
       const outcome = record.retryAllowed
         ? "Được điểm danh lại · chờ sinh viên quét"
@@ -421,8 +436,15 @@ export function startAttendanceAdmin(user) {
       tr.append(result);
       [record.accuracyMeters == null ? "Không có" : `${Math.round(record.accuracyMeters)} m`, formatAttendanceTime(record.submittedAt)].forEach(value => tr.append(el("td", null, value)));
       const action = el("td");
-      if (["rejected", "excused"].includes(record.status)) {
-        const sessionIsActive = current?.active === true && current.sessionId === record.sessionId;
+      const sessionIsActive = current?.active === true && current.sessionId === record.sessionId;
+      // Bản ghi của lần mở trước trong khi buổi đã được mở lại: sinh viên chỉ cần quét QR của phiên mới
+      const reopened = current?.active === true && !sessionIsActive && watchedSessionIds.includes(current.sessionId);
+      if (reopened && record.status === "rejected") {
+        const retry = el("button", "btn btn-ghost btn-sm", "Sinh viên quét lại trong phiên mới");
+        retry.type = "button";
+        retry.disabled = true;
+        action.append(retry);
+      } else if (!reopened && ["rejected", "excused"].includes(record.status)) {
         const retry = el("button", "btn btn-primary btn-sm", record.retryAllowed
           ? "Đã cho phép · chờ quét"
           : sessionIsActive ? "Cho điểm danh lại" : "Mở phiên để điểm danh lại");
@@ -516,24 +538,30 @@ export function startAttendanceAdmin(user) {
     current = currentByClass.get(classSelect.value) || null;
     renderCurrent();
     renderHistory();
-  });
-  sessionSelect.addEventListener("change", renderHistory);
-  $("attendanceStart").addEventListener("click", startSession);
-  $("attendanceEnd").addEventListener("click", endSession);
-  $("attendanceQrOpen").addEventListener("click", openFullscreenQr);
-  $("attendanceQrClose").addEventListener("click", () => $("attendanceQrDialog").close());
-  $("attendanceQrDialog").addEventListener("click", event => { if (event.target === $("attendanceQrDialog")) $("attendanceQrDialog").close(); });
-  $("geofenceRadius").addEventListener("input", updateCircle);
-  $("geofenceSave").addEventListener("click", saveGeofence);
+  }, { signal });
+  sessionSelect.addEventListener("change", renderHistory, { signal });
+  $("attendanceStart").addEventListener("click", startSession, { signal });
+  $("attendanceEnd").addEventListener("click", endSession, { signal });
+  $("attendanceQrOpen").addEventListener("click", openFullscreenQr, { signal });
+  $("attendanceQrClose").addEventListener("click", () => $("attendanceQrDialog").close(), { signal });
+  $("attendanceQrDialog").addEventListener("click", event => { if (event.target === $("attendanceQrDialog")) $("attendanceQrDialog").close(); }, { signal });
+  $("geofenceRadius").addEventListener("input", updateCircle, { signal });
+  $("geofenceSave").addEventListener("click", saveGeofence, { signal });
   $("geofenceLocate").addEventListener("click", () => {
     if (!navigator.geolocation) { mapErr.textContent = "Thiết bị admin không hỗ trợ định vị."; return; }
     navigator.geolocation.getCurrentPosition(pos => setCenter({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }), e => { mapErr.textContent = `Không lấy được vị trí thiết bị: ${e.message}`; }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
-  });
+  }, { signal });
   watchClassCurrents();
-  stopSessions = watchAttendanceSessions(rows => { sessions = rows; renderHistory(); }, e => { err.textContent = `Không tải được lịch sử phiên: ${e.code || e.message}`; });
-  initializeMap();
+  // Mới nhất trước; giảng viên chỉ được truy vấn phiên theo từng lớp mình
+  const onSessions = rows => { sessions = [...rows].sort((a, b) => startedMs(b) - startedMs(a)); renderHistory(); };
+  const onSessionsError = e => { err.textContent = `Không tải được lịch sử phiên: ${e.code || e.message}`; };
+  stopSessions = isAdmin
+    ? watchAttendanceSessions(onSessions, onSessionsError)
+    : watchEachClass(watchClassAttendanceSessions, allowedClasses, onSessions, onSessionsError);
+  if (isAdmin) initializeMap();
 
   return () => {
+    listeners.abort();
     if (timer) clearInterval(timer);
     currentWatchers.forEach(stop => stop()); stopSessions?.(); stopRecords?.();
     map?.remove();

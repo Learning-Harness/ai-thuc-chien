@@ -24,7 +24,8 @@ HTTP qua IP LAN có thể tải trang nhưng không phải secure context. Camer
 ## Dữ liệu Firestore
 
 - `attendance/config`: tâm geofence của khuôn viên, bán kính, ngưỡng sai số GPS và admin cấu hình.
-- `attendance/current`: phiên đang mở (mỗi thời điểm một phiên), mã QR hiện hành và thời điểm hết hạn.
+- `attendance/teachers`: `{ byEmail: { "<email viết thường>": ["modern", ...] } }`, giảng viên được điểm danh lớp nào. Chỉ admin ghi (ô **Giảng viên điểm danh** trên thẻ lớp ở mục Lớp).
+- `attendanceCurrent/{classId}`: phiên đang mở của từng lớp, mã QR hiện hành và thời điểm hết hạn. `attendance/current` là dạng cũ (một phiên chung), chỉ còn được đọc để tương thích.
 - `attendanceSessions/{sessionId}`: lịch sử các phiên.
 - `attendanceRecords/{sessionId}_{email}`: một bản ghi mỗi sinh viên/buổi, kết quả GPS, accuracy, trạng thái và thông tin duyệt ngoại lệ.
 
@@ -32,7 +33,15 @@ Không lưu tọa độ GPS của sinh viên hoặc khoảng cách đo được.
 
 ### Trạng thái điểm danh trên lịch sinh viên
 
-Lịch hiển thị trạng thái từ phiên mới nhất của từng buổi và bản ghi của chính sinh viên: chưa mở, đang mở, chưa điểm danh, có mặt, bị từ chối, ngoại lệ đã duyệt hoặc được phép điểm danh lại. Firestore Rules chỉ cho phép sinh viên đọc phiên thuộc lớp mình và bản ghi được lọc theo email cùng lớp của chính mình.
+Lịch hiển thị trạng thái của từng buổi từ bản ghi của chính sinh viên: chưa mở, đang mở, chưa điểm danh, có mặt, bị từ chối, ngoại lệ đã duyệt hoặc được phép điểm danh lại.
+
+Một buổi có thể được mở nhiều lần (vd. lỡ bấm Kết thúc rồi Bắt đầu lại), mỗi lần là một `sessionId` riêng. Lịch sinh viên, bảng bản ghi ở mục Điểm danh và Báo cáo điểm danh đều gộp bản ghi của mọi lần mở buổi đó: mỗi sinh viên lấy kết quả tốt nhất (có mặt hoặc ngoại lệ hơn bị từ chối), cùng mức thì lấy thao tác sau cùng (`bestRecordByStudent` trong `src/lib/attendance.js`). Sinh viên đã có mặt ở lần mở trước không phải quét lại; sinh viên bị từ chối ở lần trước quét QR của phiên mới.
+
+Firestore Rules chỉ cho phép sinh viên đọc phiên thuộc lớp mình và bản ghi được lọc theo email cùng lớp của chính mình.
+
+### Giảng viên điểm danh
+
+Admin gán email giảng viên cho từng lớp ở mục **Lớp** (nhiều email, cách nhau bằng dấu phẩy; một email có thể được gán nhiều lớp). Giảng viên đăng nhập `/admin` bằng Google và chỉ thấy hai mục **Điểm danh** và **Báo cáo điểm danh**, giới hạn ở lớp được gán: mở/kết thúc phiên, chiếu QR, đánh dấu vắng/ngoại lệ, cho điểm danh lại, xem báo cáo và tải Excel. Giảng viên không xem đăng ký, không sửa sinh viên, không đổi phạm vi GPS, không xoá phiên/bản ghi và không thấy lớp khác. Giới hạn này nằm ở `firestore.rules` (`isTeacherOf(classId)`, đọc `attendance/teachers`); mọi truy vấn của giảng viên đều lọc `classId`, nên rules chứng minh được truy vấn chỉ trả dữ liệu lớp mình. Bỏ email khỏi ô và lưu là thu hồi quyền ngay.
 
 ## Giới hạn bảo vệ
 

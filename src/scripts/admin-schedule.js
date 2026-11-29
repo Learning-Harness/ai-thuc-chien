@@ -2,7 +2,7 @@
 // Lớp và lịch từng lớp cố định trong course.js (CLASSES); lớp của sinh viên là students/{email}.classId, chỉ admin ghi.
 // Link nhóm Zalo của từng lớp nằm ở schedule/config.zalo ({ modern, harness }): sinh viên trong danh sách đọc được (firestore.rules),
 // chỉ admin ghi. availability/{email} (ca sáng/chiều của cách chia cũ) chỉ còn được xoá kèm khi xoá sinh viên.
-import { watchCollection, watchDocument, writeDocuments } from "../lib/firebase.js";
+import { saveDocument, watchCollection, watchDocument, writeDocuments } from "../lib/firebase.js";
 import { SID_RE, cleanSid, safeUrl } from "../lib/schedule.js";
 import { confirmDialog, wireDialog } from "../components/dialog.js";
 import { downloadXlsx } from "../lib/xlsx.js";
@@ -20,6 +20,7 @@ let students = [];       // students/*
 const picked = new Set(); // email các sinh viên đang được tick
 let avail = new Set();   // email có availability (cách chia cũ), để xoá kèm
 let zalo = {};           // schedule/config.zalo: id lớp → link nhóm Zalo
+let teachers = {};       // attendance/teachers.byEmail: email giảng viên → id các lớp được điểm danh
 let classTab = "";       // tab lọc theo lớp trên mục Sinh viên: "" = tất cả, id lớp, hoặc "none" = chưa xếp
 let importPlan = null;
 
@@ -47,7 +48,8 @@ export function startSchedule(context) {
   const stops = [
     watchCollection("students", rows => { students = rows.sort(byName); renderStudents(); renderClassPanel(); }, showErr),
     watchCollection("availability", rows => { avail = new Set(rows.map(r => r.id)); }, showErr),
-    watchDocument("schedule/config", c => { zalo = c?.zalo || {}; syncZalo(); }, showErr)
+    watchDocument("schedule/config", c => { zalo = c?.zalo || {}; syncZalo(); }, showErr),
+    watchDocument("attendance/teachers", t => { teachers = t?.byEmail || {}; syncTeachers(); }, showErr)
   ];
   return () => stops.forEach(stop => stop());
 }
@@ -488,8 +490,9 @@ async function deletePicked() {
 function renderClassPanel() {
   const n = classCounts();
   // giữ link Zalo admin đang gõ dở (chưa lưu) khi danh sách sinh viên đổi làm vẽ lại các thẻ
-  const drafts = {};
+  const drafts = {}, teacherDrafts = {};
   document.querySelectorAll("#classCards .zalo-row").forEach(f => { const v = f.querySelector("input").value; if (v !== f.dataset.saved) drafts[f.dataset.cls] = v; });
+  document.querySelectorAll("#classCards .teacher-row").forEach(f => { const v = f.querySelector("input").value; if (v !== f.dataset.saved) teacherDrafts[f.dataset.cls] = v; });
   $("classMeta").textContent = `${Object.keys(CLASSES).length} lớp học song song · ${students.length} sinh viên · ${n.none} chưa xếp lớp`;
   $("classCards").replaceChildren(...Object.entries(CLASSES).map(([id, c]) => {
     const list = students.filter(s => s.classId === id);
@@ -525,6 +528,20 @@ function renderClassPanel() {
     zIn.addEventListener("input", () => zaloHint(zRow));
     zRow.addEventListener("submit", e => { e.preventDefault(); saveZalo(zRow); });
     zaloHint(zRow);
+    // Giảng viên điểm danh: đăng nhập /admin chỉ thấy Điểm danh và Báo cáo của lớp này
+    const tRow = el("form", "teacher-row");
+    tRow.dataset.cls = id;
+    tRow.dataset.saved = teachersOf(id).join(", ");
+    const tIn = el("input", "zalo-in");
+    Object.assign(tIn, { type: "text", placeholder: "email giảng viên, cách nhau bằng dấu phẩy", spellcheck: false, autocomplete: "off" });
+    tIn.setAttribute("aria-label", `Email giảng viên điểm danh lớp ${c.name}`);
+    tIn.value = teacherDrafts[id] ?? tRow.dataset.saved;
+    const tSave = el("button", "btn btn-primary btn-sm", "Lưu giảng viên");
+    tSave.type = "submit";
+    tRow.append(el("span", "zalo-k", "Giảng viên điểm danh"), tIn, tSave, el("span", "zalo-hint muted"));
+    tIn.addEventListener("input", () => teacherHint(tRow));
+    tRow.addEventListener("submit", e => { e.preventDefault(); saveTeachers(tRow); });
+    teacherHint(tRow);
     const table = el("table", "sess-table");
     const thead = el("thead"), tr = el("tr");
     ["Buổi", "Ngày", "Giờ", "Chủ đề", "Địa điểm"].forEach(h => tr.append(el("th", null, h)));
@@ -539,7 +556,7 @@ function renderClassPanel() {
     table.append(thead, body);
     const wrap = el("div", "table-wrap");
     wrap.append(table);
-    card.append(head, zRow, wrap);
+    card.append(head, zRow, tRow, wrap);
     return card;
   }));
 }
@@ -574,6 +591,50 @@ async function saveZalo(form) {
     await writeDocuments([{ path: "schedule/config", data: { zalo: { ...zalo, [id]: v ? safeUrl(v) : "" } } }]);
     showErr(null);
   } catch (e) { showErr(e); zaloHint(form); }
+}
+
+// ---------- Giảng viên điểm danh (attendance/teachers) ----------
+
+const teachersOf = id => Object.keys(teachers).filter(email => (teachers[email] || []).includes(id)).sort();
+// Ô nhập: email cách nhau bằng dấu phẩy, chấm phẩy hoặc khoảng trắng; viết thường, bỏ trùng
+const parseEmails = v => [...new Set(String(v || "").split(/[\s,;]+/).map(s => s.trim().toLowerCase()).filter(Boolean))];
+
+function teacherHint(form) {
+  const emails = parseEmails(form.querySelector("input").value), saved = form.dataset.saved || "";
+  const bad = emails.filter(e => !EMAIL_RE.test(e));
+  const dirty = emails.join(", ") !== saved;
+  const hint = form.querySelector(".zalo-hint");
+  hint.textContent = bad.length ? `Email chưa đúng: ${bad.join(", ")}`
+    : dirty ? "Chưa lưu"
+      : saved ? "Đã lưu, giảng viên đăng nhập /admin sẽ thấy mục Điểm danh của lớp này" : "Chưa có giảng viên (chỉ admin điểm danh được)";
+  hint.classList.toggle("warn", bad.length > 0);
+  form.querySelector("button").disabled = bad.length > 0 || !dirty;
+}
+
+function syncTeachers() {
+  document.querySelectorAll("#classCards .teacher-row").forEach(form => {
+    const input = form.querySelector("input"), next = teachersOf(form.dataset.cls).join(", ");
+    if (parseEmails(input.value).join(", ") === form.dataset.saved) input.value = next;
+    form.dataset.saved = next;
+    teacherHint(form);
+  });
+}
+
+async function saveTeachers(form) {
+  const id = form.dataset.cls, emails = parseEmails(form.querySelector("input").value);
+  if (emails.some(e => !EMAIL_RE.test(e))) return teacherHint(form);
+  form.querySelector("button").disabled = true;
+  // Ghi đè cả map: bỏ lớp này khỏi mọi email, rồi gán lại cho danh sách mới; email không còn lớp nào thì xoá khỏi map
+  const byEmail = {};
+  for (const [email, ids] of Object.entries(teachers)) {
+    const rest = (ids || []).filter(x => x !== id);
+    if (rest.length) byEmail[email] = rest;
+  }
+  emails.forEach(email => { byEmail[email] = [...(byEmail[email] || []), id]; });
+  try {
+    await saveDocument("attendance/teachers", { byEmail });
+    showErr(null);
+  } catch (e) { showErr(e); teacherHint(form); }
 }
 
 // ---------- Sự kiện ----------

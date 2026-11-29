@@ -16,6 +16,26 @@ export function parseAttendanceQr(value) {
   return match ? { sessionId: match[1], token: match[2] } : null;
 }
 
+export const passedAttendance = record => record?.status === "present" || record?.status === "excused";
+
+const lastActivityMs = record => Math.max(...["submittedAt", "reviewedAt", "retryAllowedAt"].map(key => record[key]?.toMillis?.() ?? 0));
+
+// Một buổi có thể được mở nhiều lần (vd. lỡ bấm Kết thúc rồi mở lại), mỗi lần là một sessionId riêng.
+// Gộp bản ghi của mọi lần mở: mỗi sinh viên lấy kết quả tốt nhất (có mặt / ngoại lệ hơn bị từ chối),
+// cùng mức thì lấy bản ghi có thao tác sau cùng (gửi, duyệt hoặc cho điểm danh lại). Trả về Map email → bản ghi.
+export function bestRecordByStudent(records) {
+  const best = new Map();
+  for (const record of records) {
+    const key = String(record.studentEmail || "").trim().toLowerCase();
+    const old = best.get(key);
+    const better = !old
+      || passedAttendance(record) && !passedAttendance(old)
+      || passedAttendance(record) === passedAttendance(old) && lastActivityMs(record) >= lastActivityMs(old);
+    if (better) best.set(key, record);
+  }
+  return best;
+}
+
 export function formatAttendanceTime(timestamp) {
   const date = timestamp?.toDate?.();
   return date ? date.toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" }) : "—";

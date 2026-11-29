@@ -11,6 +11,7 @@
  * container.append(nav.el);
  * nav.setBadge("dang-ky", "115");   // số nhỏ bên phải mục; "" để ẩn
  * nav.select("lich");
+ * nav.setHidden(["dang-ky", "lop"], true);  // ẩn mục (một id hoặc mảng id); select() bỏ qua mục ẩn, kể cả khi mở bằng #id
  */
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -52,8 +53,10 @@ export function createSidebar({ items, label = "Điều hướng", onChange }) {
   el.append(list);
 
   let current = null;
+  const hiddenIds = new Set();
   function select(id, { silent = false } = {}) {
-    const item = items.find(i => i.id === id) || items[0];
+    const visible = items.filter(i => !hiddenIds.has(i.id));
+    const item = visible.find(i => i.id === id) || visible[0] || items[0];
     current = item.id;
     for (const i of items) {
       const on = i.id === item.id;
@@ -86,5 +89,16 @@ export function createSidebar({ items, label = "Điều hướng", onChange }) {
   new ResizeObserver(() => current && reveal(links.get(current))).observe(list);
   addEventListener("hashchange", () => { const id = location.hash.slice(1); if (id && id !== current) select(id); });
   select(location.hash.slice(1), { silent: true });
-  return { el, select, setBadge, get current() { return current; } };
+  // Nhận một id hoặc mảng id; nếu mục đang chọn bị ẩn thì chuyển sang mục hiện đầu tiên, chỉ một lần
+  function setHidden(ids, hidden) {
+    for (const id of [].concat(ids)) {
+      const a = links.get(id);
+      if (!a) continue;
+      a.parentElement.hidden = hidden;
+      if (hidden) hiddenIds.add(id); else hiddenIds.delete(id);
+    }
+    if (hiddenIds.has(current)) select(current);
+  }
+
+  return { el, select, setBadge, setHidden, get current() { return current; } };
 }
