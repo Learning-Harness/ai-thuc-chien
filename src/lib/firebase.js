@@ -1,6 +1,6 @@
 import { initializeApp } from "firebase/app";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithCredential, signOut, onAuthStateChanged, connectAuthEmulator } from "firebase/auth";
-import { getFirestore, collection, doc, getDoc, setDoc, updateDoc, writeBatch, query, where, orderBy, onSnapshot, serverTimestamp, Timestamp, connectFirestoreEmulator } from "firebase/firestore";
+import { getFirestore, collection, doc, getDoc, setDoc, updateDoc, writeBatch, query, where, orderBy, onSnapshot, runTransaction, serverTimestamp, Timestamp, connectFirestoreEmulator } from "firebase/firestore";
 import { firebaseConfig } from "./firebase-config.js";
 
 const app = initializeApp(firebaseConfig);
@@ -54,8 +54,27 @@ const rows = snap => snap.docs.map(d => ({ id: d.id, ...d.data() }));
 
 export const watchCollection = (name, onData, onError) => onSnapshot(collection(db, name), snap => onData(rows(snap)), onError);
 
-export const watchAttendanceCurrent = (onData, onError) =>
-  onSnapshot(doc(db, "attendance/current"), snap => onData(snap.exists() ? snap.data() : null), onError);
+export const watchAttendanceCurrent = (classId, onData, onError) => {
+  let classSession = null, classSessionExists = false, legacySession = null;
+  const publish = () => {
+    if (classSessionExists) return onData(classSession);
+    onData(legacySession?.classId === classId ? { ...legacySession, _legacyGlobal: true } : null);
+  };
+  const stopClassSession = onSnapshot(doc(db, "attendanceCurrent", classId), snap => {
+    classSessionExists = snap.exists();
+    classSession = snap.exists() ? snap.data() : null;
+    publish();
+  }, onError);
+  const stopLegacySession = onSnapshot(doc(db, "attendance/current"), snap => {
+    legacySession = snap.exists() ? snap.data() : null;
+    publish();
+  }, error => {
+    // A listed student may not read the legacy global slot while another class is using it.
+    if (error.code === "permission-denied") return;
+    onError(error);
+  });
+  return () => { stopClassSession(); stopLegacySession(); };
+};
 
 export const watchAttendanceRecord = (id, onData, onError) =>
   onSnapshot(doc(db, "attendanceRecords", id), snap => onData(snap.exists() ? { id, ...snap.data() } : null), onError);
@@ -93,6 +112,35 @@ export const reviewAttendanceRecord = (id, data) => updateDoc(doc(db, "attendanc
 export const grantAttendanceRetry = (id, data) => updateDoc(doc(db, "attendanceRecords", id), { ...data, retryAllowedAt: serverTimestamp() });
 
 export const retryAttendanceRecord = (id, data) => updateDoc(doc(db, "attendanceRecords", id), { ...data, submittedAt: serverTimestamp() });
+
+export function rotateAttendanceQr(path, sessionId, token, expiresAt) {
+  return runTransaction(db, async transaction => {
+    const ref = doc(db, path);
+    const snapshot = await transaction.get(ref);
+    if (!snapshot.exists()) return false;
+    const current = snapshot.data();
+    const currentExpiry = current.tokenExpiresAt?.toMillis?.() || 0;
+    if (current.active !== true || current.sessionId !== sessionId || currentExpiry - Date.now() > 1500) return false;
+    transaction.update(ref, { currentToken: token, tokenExpiresAt: expiresAt, updatedAt: serverTimestamp() });
+    return true;
+  });
+}
+
+export function createAttendanceSession(classId, sessionId, currentData, historyData) {
+  return runTransaction(db, async transaction => {
+    const classCurrentRef = doc(db, "attendanceCurrent", classId);
+    const legacyCurrentRef = doc(db, "attendance/current");
+    const [classCurrent, legacyCurrent] = await Promise.all([
+      transaction.get(classCurrentRef),
+      transaction.get(legacyCurrentRef)
+    ]);
+    if (classCurrent.exists() && classCurrent.data().active === true) return false;
+    if (legacyCurrent.exists() && legacyCurrent.data().active === true && legacyCurrent.data().classId === classId) return false;
+    transaction.set(doc(db, "attendanceSessions", sessionId), { ...historyData, updatedAt: serverTimestamp() });
+    transaction.set(classCurrentRef, { ...currentData, updatedAt: serverTimestamp() });
+    return true;
+  });
+}
 
 export const attendanceExpiry = (milliseconds) => Timestamp.fromMillis(milliseconds);
 

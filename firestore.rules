@@ -138,14 +138,21 @@ service cloud.firestore {
     function validCurrentAttendanceQr(d) {
       let sessionPath = /databases/$(database)/documents/attendanceSessions/$(d.sessionId);
       let currentPath = /databases/$(database)/documents/attendance/current;
+      let classCurrentPath = /databases/$(database)/documents/attendanceCurrent/$(myStudentClass());
       return exists(sessionPath)
         && get(sessionPath).data.classId == myStudentClass()
-        && exists(currentPath)
-        && get(currentPath).data.active == true
-        && get(currentPath).data.sessionId == d.sessionId
-        && get(currentPath).data.classId == myStudentClass()
-        && get(currentPath).data.currentToken == d.token
-        && get(currentPath).data.tokenExpiresAt > request.time;
+        && ((exists(classCurrentPath)
+            && get(classCurrentPath).data.active == true
+            && get(classCurrentPath).data.sessionId == d.sessionId
+            && get(classCurrentPath).data.currentToken == d.token
+            && get(classCurrentPath).data.tokenExpiresAt > request.time)
+          || (!exists(classCurrentPath)
+            && exists(currentPath)
+            && get(currentPath).data.active == true
+            && get(currentPath).data.sessionId == d.sessionId
+            && get(currentPath).data.classId == myStudentClass()
+            && get(currentPath).data.currentToken == d.token
+            && get(currentPath).data.tokenExpiresAt > request.time));
     }
 
     function validAdminAttendanceReview() {
@@ -175,6 +182,12 @@ service cloud.firestore {
           && (!exists(/databases/$(database)/documents/attendance/current)
             || resource.data.classId == myStudentClass()));
       allow list: if false;
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /attendanceCurrent/{classId} {
+      allow get: if isAdmin() || (isListed() && classId == myStudentClass());
+      allow list: if isAdmin();
       allow create, update, delete: if isAdmin();
     }
 

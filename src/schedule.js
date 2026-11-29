@@ -150,7 +150,7 @@ function enterMain() {
   showView("vMain");
   if (!stopAttendance && CLASSES[me.classId]) {
     const my = gen;
-    stopAttendance = watchAttendanceCurrent(current => {
+    stopAttendance = watchAttendanceCurrent(me.classId, current => {
       if (my !== gen) return;
       const previousSessionId = attendanceSession?.sessionId;
       attendanceSession = current;

@@ -1,7 +1,7 @@
 import mapboxgl from "mapbox-gl";
 import QRCode from "qrcode";
 import {
-  attendanceExpiry, grantAttendanceRetry, readDocument, refreshCurrentUserToken, replaceAttendanceDocument, reviewAttendanceRecord, saveAttendanceDocument, signOutUser,
+  attendanceExpiry, createAttendanceSession, grantAttendanceRetry, readDocument, refreshCurrentUserToken, reviewAttendanceRecord, rotateAttendanceQr, saveAttendanceDocument, signOutUser,
   watchAttendanceCurrent, watchAttendanceRecords, watchAttendanceSessions
 } from "../lib/firebase.js";
 import { attendanceQrPayload, formatAttendanceTime } from "../lib/attendance.js";
@@ -91,11 +91,11 @@ function circleFeature(center, radius) {
 export function startAttendanceAdmin(user) {
   const classSelect = $("attendanceClass"), sessionSelect = $("attendanceSession");
   const err = $("attendanceErr"), mapErr = $("mapErr");
-  let current = null, sessions = [], records = [], config = null, center = null;
+  let current = null, currentByClass = new Map(), loadedCurrentClasses = new Set(), sessions = [], records = [], config = null, center = null;
   let qrDataUrl = "", qrRenderVersion = 0;
   let activeQrRotationSeconds = 60, openQrAfterStart = false;
-  let map = null, marker = null, stopCurrent = null, stopSessions = null, stopRecords = null;
-  let timer = null, rotating = false, watchedSessionId = "";
+  let map = null, marker = null, currentWatchers = [], stopSessions = null, stopRecords = null;
+  let timer = null, rotatingSessions = new Set(), watchedSessionId = "", renderedSessionId = "";
 
   for (const [id, cls] of Object.entries(CLASSES)) classSelect.add(new Option(cls.name, id));
   fillSessions();
@@ -118,6 +118,32 @@ export function startAttendanceAdmin(user) {
   function currentSelection() {
     const [classId, index] = sessionSelect.value.split(":");
     return { classId, sessionIndex: Number(index), session: CLASSES[classId]?.sessions?.[Number(index)] };
+  }
+
+  function attendanceCurrentPath(session) {
+    return session?._legacyGlobal ? "attendance/current" : `attendanceCurrent/${session.classId}`;
+  }
+
+  function watchClassCurrents() {
+    for (const classId of Object.keys(CLASSES)) {
+      currentWatchers.push(watchAttendanceCurrent(classId, doc => {
+        loadedCurrentClasses.add(classId);
+        if (doc) currentByClass.set(classId, doc);
+        else currentByClass.delete(classId);
+        if (classSelect.value === classId) {
+          current = doc;
+          renderCurrent();
+          renderHistory();
+        }
+        ensureRotationTimer();
+      }, e => { err.textContent = `Không tải được phiên ${CLASSES[classId]?.short || classId}: ${e.code || e.message}`; }));
+    }
+  }
+
+  function ensureRotationTimer() {
+    const hasActiveSession = [...currentByClass.values()].some(session => session?.active === true);
+    if (hasActiveSession && !timer) timer = setInterval(tick, 1000);
+    else if (!hasActiveSession && timer) { clearInterval(timer); timer = null; }
   }
 
   async function initializeMap() {
@@ -175,25 +201,29 @@ export function startAttendanceAdmin(user) {
   function renderCurrent() {
     const live = current?.active === true;
     $("attendanceLive").hidden = !live;
-    $("attendanceStart").disabled = live || !sessionSelect.value;
+    $("attendanceStart").disabled = live || !sessionSelect.value || !loadedCurrentClasses.has(classSelect.value);
     $("attendanceEnd").disabled = !live;
     if (!live) {
-      if (timer) clearInterval(timer);
-      timer = null;
-      qrRenderVersion++;
-      qrDataUrl = "";
-      $("attendanceQrOpen").disabled = true;
-      $("attendanceQr").removeAttribute("src");
-      if ($("attendanceQrDialog").open) $("attendanceQrDialog").close();
+      if (renderedSessionId) {
+        renderedSessionId = "";
+        qrRenderVersion++;
+        qrDataUrl = "";
+        $("attendanceQrOpen").disabled = true;
+        $("attendanceQr").removeAttribute("src");
+        if ($("attendanceQrDialog").open) $("attendanceQrDialog").close();
+      }
+      ensureRotationTimer();
       return;
     }
+    if (renderedSessionId && renderedSessionId !== current.sessionId && $("attendanceQrDialog").open) $("attendanceQrDialog").close();
+    renderedSessionId = current.sessionId;
     const cls = CLASSES[current.classId];
     const session = cls?.sessions?.[current.sessionIndex];
     activeQrRotationSeconds = Number(current.qrRotationSeconds) || Number(config?.qrRotationSeconds) || 60;
     $("attendanceLiveTitle").textContent = `${cls?.short || current.classId} · ${session?.topic || "Buổi học"}`;
     $("attendanceLiveInfo").textContent = `${session ? dateLabel(session.date) + " · " + session.from + "–" + session.to + " · " + session.room : ""} · QR đang hoạt động`;
     if (current.currentToken) renderQr(current.sessionId, current.currentToken);
-    if (!timer) timer = setInterval(tick, 1000);
+    ensureRotationTimer();
     tick();
   }
 
@@ -230,6 +260,11 @@ export function startAttendanceAdmin(user) {
   }
 
   function tick() {
+    for (const session of currentByClass.values()) {
+      if (!session?.active) continue;
+      const expiry = session.tokenExpiresAt?.toMillis?.() || 0;
+      if (expiry - Date.now() <= 1500 && !rotatingSessions.has(session.sessionId)) rotateToken(session);
+    }
     if (!current?.active) return;
     const expiry = current.tokenExpiresAt?.toMillis?.() || 0;
     const remaining = expiry - Date.now();
@@ -237,21 +272,20 @@ export function startAttendanceAdmin(user) {
       ? `Mã hiện tại hết hạn sau ${Math.ceil(remaining / 1000)} giây`
       : "Đang làm mới mã điểm danh…";
     $("attendanceQrCountdown").textContent = $("attendanceCountdown").textContent;
-    if (remaining <= 1500 && !rotating) rotateToken();
   }
 
-  async function rotateToken() {
-    if (!current?.active || rotating) return;
-    rotating = true;
+  async function rotateToken(session) {
+    if (!session?.active || rotatingSessions.has(session.sessionId)) return;
+    rotatingSessions.add(session.sessionId);
     const token = crypto.randomUUID().replaceAll("-", "");
     try {
-      await saveAttendanceDocument("attendance/current", {
-        currentToken: token,
-        tokenExpiresAt: attendanceExpiry(Date.now() + activeQrRotationSeconds * 1000)
-      });
+      await rotateAttendanceQr(
+        attendanceCurrentPath(session), session.sessionId, token,
+        attendanceExpiry(Date.now() + (Number(session.qrRotationSeconds) || Number(config?.qrRotationSeconds) || 60) * 1000)
+      );
     } catch (e) {
       err.textContent = `Không đổi được mã QR: ${e.code || e.message}`;
-    } finally { rotating = false; }
+    } finally { rotatingSessions.delete(session.sessionId); }
   }
 
   async function startSession() {
@@ -259,6 +293,7 @@ export function startAttendanceAdmin(user) {
     if (current?.active) return;
     const { classId, sessionIndex, session } = currentSelection();
     if (!session) { err.textContent = "Chọn lớp và buổi học hợp lệ."; return; }
+    if (!loadedCurrentClasses.has(classId)) { err.textContent = "Đang tải trạng thái điểm danh của lớp. Hãy thử lại sau giây lát."; return; }
     try {
       await refreshCurrentUserToken();
       config = await readDocument("attendance/config");
@@ -291,9 +326,16 @@ export function startAttendanceAdmin(user) {
     openQrAfterStart = true;
     try {
       const { currentToken, tokenExpiresAt, ...sessionHistory } = doc;
-      await saveAttendanceDocument(`attendanceSessions/${sessionId}`, sessionHistory);
-      await replaceAttendanceDocument("attendance/current", doc);
+      const started = await createAttendanceSession(classId, sessionId, doc, sessionHistory);
+      if (!started) {
+        openQrAfterStart = false;
+        err.textContent = "Lớp này đã có phiên điểm danh đang chạy. Chọn lớp khác hoặc kết thúc phiên hiện tại trước.";
+        $("attendanceStart").disabled = false;
+        return;
+      }
+      currentByClass.set(classId, doc);
       current = doc;
+      ensureRotationTimer();
       renderCurrent();
       renderHistory();
       err.textContent = "";
@@ -310,7 +352,7 @@ export function startAttendanceAdmin(user) {
     const endedAt = new Date();
     try {
       await Promise.all([
-        saveAttendanceDocument("attendance/current", { active: false, currentToken: "", endedAt, endedBy: String(user?.email || "").toLowerCase() }),
+        saveAttendanceDocument(attendanceCurrentPath(current), { active: false, currentToken: "", endedAt, endedBy: String(user?.email || "").toLowerCase() }),
         saveAttendanceDocument(`attendanceSessions/${current.sessionId}`, { active: false, endedAt, endedBy: String(user?.email || "").toLowerCase() })
       ]);
     } catch (e) {
@@ -469,7 +511,12 @@ export function startAttendanceAdmin(user) {
     }
   }
 
-  classSelect.addEventListener("change", fillSessionOptions);
+  classSelect.addEventListener("change", () => {
+    fillSessionOptions();
+    current = currentByClass.get(classSelect.value) || null;
+    renderCurrent();
+    renderHistory();
+  });
   sessionSelect.addEventListener("change", renderHistory);
   $("attendanceStart").addEventListener("click", startSession);
   $("attendanceEnd").addEventListener("click", endSession);
@@ -482,13 +529,13 @@ export function startAttendanceAdmin(user) {
     if (!navigator.geolocation) { mapErr.textContent = "Thiết bị admin không hỗ trợ định vị."; return; }
     navigator.geolocation.getCurrentPosition(pos => setCenter({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }), e => { mapErr.textContent = `Không lấy được vị trí thiết bị: ${e.message}`; }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
   });
-  stopCurrent = watchAttendanceCurrent(doc => { current = doc; renderCurrent(); renderHistory(); }, e => { err.textContent = `Không tải được phiên hiện tại: ${e.code || e.message}`; });
+  watchClassCurrents();
   stopSessions = watchAttendanceSessions(rows => { sessions = rows; renderHistory(); }, e => { err.textContent = `Không tải được lịch sử phiên: ${e.code || e.message}`; });
   initializeMap();
 
   return () => {
     if (timer) clearInterval(timer);
-    stopCurrent?.(); stopSessions?.(); stopRecords?.();
+    currentWatchers.forEach(stop => stop()); stopSessions?.(); stopRecords?.();
     map?.remove();
   };
 }
