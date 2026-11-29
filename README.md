@@ -15,6 +15,8 @@ npm run build     # ra dist/
 npm run preview   # chạy thử bản build
 ```
 
+Hướng dẫn đầy đủ để chạy local an toàn với Firebase Emulator, seed dữ liệu demo, đăng nhập vai trò và thử trên điện thoại: [docs/local-development.md](docs/local-development.md). Khi phát triển, dùng `npm run dev`; không dùng `npm run preview` cho luồng cần Emulator.
+
 ## Cấu trúc
 
 | Đường dẫn | Nội dung |
