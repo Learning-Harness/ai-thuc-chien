@@ -11,8 +11,8 @@ const $ = id => document.getElementById(id);
 const views = ["vLoading", "vLogin", "vDenied", "vList"];
 const showView = id => views.forEach(v => { $(v).hidden = v !== id; });
 
-let all = [], stopWatch = null, stopSchedule = null, stopAttendance = null;
-let adminUser = null, attendanceLoad = 0;
+let all = [], stopWatch = null, stopSchedule = null, stopAttendance = null, stopAttendanceReport = null;
+let adminUser = null, attendanceLoad = 0, attendanceReportLoad = 0;
 
 const toDate = ts => (ts && typeof ts.toDate === "function" ? ts.toDate() : null);
 const fmtDate = ts => { const d = toDate(ts); return d ? d.toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" }) : "—"; };
@@ -26,18 +26,23 @@ const ICONS = {
   list: '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2M9 12h6M9 16h6"/>',
   users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
   layers: '<path d="m12 2 10 5-10 5L2 7l10-5z"/><path d="m2 17 10 5 10-5M2 12l10 5 10-5"/>',
-  check: '<path d="M20 6 9 17l-5-5"/><circle cx="12" cy="12" r="10"/>'
+  check: '<path d="M20 6 9 17l-5-5"/><circle cx="12" cy="12" r="10"/>',
+  chart: '<path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-5 5"/>'
 };
 const NAV_ITEMS = [
   { id: "dang-ky", label: "Đăng ký", panel: "pDangKy", icon: ICONS.list },
   { id: "sinh-vien", label: "Sinh viên", panel: "pSinhVien", icon: ICONS.users },
   { id: "lop", label: "Lớp", panel: "pLop", icon: ICONS.layers },
-  { id: "diem-danh", label: "Điểm danh", panel: "pDiemDanh", icon: ICONS.check }
+  { id: "diem-danh", label: "Điểm danh", panel: "pDiemDanh", icon: ICONS.check },
+  { id: "bao-cao-diem-danh", label: "Báo cáo điểm danh", panel: "pBaoCaoDiemDanh", icon: ICONS.chart }
 ];
 const nav = createSidebar({
   label: "Mục quản trị",
   items: NAV_ITEMS,
-  onChange: id => { if (id === "diem-danh") loadAttendancePanel(); }
+  onChange: id => {
+    if (id === "diem-danh") loadAttendancePanel();
+    if (id === "bao-cao-diem-danh") loadAttendanceReport();
+  }
 });
 $("sidebarSlot").replaceWith(nav.el);
 
@@ -96,6 +101,7 @@ function startWatch(user) {
   });
   stopSchedule = startSchedule({ majors: MAJORS, registrations: () => all, setBadge: nav.setBadge, select: nav.select });
   if (nav.current === "diem-danh") loadAttendancePanel();
+  if (nav.current === "bao-cao-diem-danh") loadAttendanceReport();
 }
 
 function loadAttendancePanel() {
@@ -106,12 +112,22 @@ function loadAttendancePanel() {
   }).catch(e => { $("attendanceErr").textContent = `Không mở được chức năng điểm danh: ${e.message}`; });
 }
 
+function loadAttendanceReport() {
+  if (!adminUser || stopAttendanceReport) return;
+  const load = ++attendanceReportLoad;
+  import("./scripts/admin-attendance-report.js").then(({ startAttendanceReport }) => {
+    if (load === attendanceReportLoad && adminUser && !stopAttendanceReport) stopAttendanceReport = startAttendanceReport();
+  }).catch(e => { $("attendanceReportErr").textContent = `Không mở được báo cáo: ${e.message}`; });
+}
+
 onUserChange(user => {
   if (stopWatch) { stopWatch(); stopWatch = null; }
   if (stopSchedule) { stopSchedule(); stopSchedule = null; }
   adminUser = null;
   attendanceLoad++;
+  attendanceReportLoad++;
   if (stopAttendance) { stopAttendance(); stopAttendance = null; }
+  if (stopAttendanceReport) { stopAttendanceReport(); stopAttendanceReport = null; }
   $("who").hidden = !user;
   if (!user) { showView("vLogin"); return; }
   $("whoMail").textContent = user.email;

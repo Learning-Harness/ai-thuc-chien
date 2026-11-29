@@ -52,6 +52,46 @@
 .attendance-reason-dialog textarea:focus { border-color: #ef8a47; box-shadow: 0 0 0 3px #ef8a4726; }
 .attendance-reason-error { min-height: 1.4em; margin: 5px 0 0; }
 .attendance-reason-dialog .modal-actions { margin-top: 10px; }
+.attendance-report-card { overflow: hidden; }
+.attendance-report-toolbar { display: grid; grid-template-columns: repeat(3, minmax(180px, 1fr)); gap: 12px; }
+.attendance-report-toolbar select { width: 100%; min-width: 0; margin-top: 5px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); font: inherit; }
+.attendance-report-kpis { display: grid; grid-template-columns: repeat(6, minmax(130px, 1fr)); gap: 10px; margin-top: 16px; }
+.attendance-report-kpi { display: grid; gap: 4px; min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: linear-gradient(145deg, #fff 30%, #fff8f2); }
+.attendance-report-kpi span { color: var(--muted); font-size: .75rem; font-weight: 600; }
+.attendance-report-kpi strong { font: 700 1.5rem var(--f-mono); color: var(--ink); }
+.attendance-report-kpi small { color: var(--muted); font-size: .68rem; }
+.attendance-report-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.attendance-report-heading h2 { margin-bottom: 3px; }
+.attendance-report-heading .muted { font-size: .84rem; }
+.attendance-report-count { flex: 0 0 auto; padding: 5px 10px; border-radius: 999px; background: var(--orange-soft); color: var(--orange-deep); font: 600 .72rem var(--f-mono); }
+.attendance-report-table-wrap { max-height: min(62vh, 680px); }
+.attendance-report-table { min-width: 1450px !important; }
+.attendance-report-detail-table { min-width: 1600px !important; }
+.attendance-report-table th, .attendance-report-detail-table th { white-space: nowrap; }
+.attendance-report-day { min-width: 160px; }
+.attendance-report-day strong, .attendance-report-day small { display: block; }
+.attendance-report-day small { max-width: 290px; margin-top: 4px; color: var(--muted); font-size: .76rem; }
+.attendance-report-number { text-align: center; font-family: var(--f-mono); white-space: nowrap; }
+.attendance-report-action { width: 1%; white-space: nowrap; }
+.attendance-report-selected td { background: #FFF4EC; }
+.attendance-report-badge { display: inline-flex; align-items: center; min-height: 24px; padding: 3px 9px; border: 1px solid var(--line); border-radius: 999px; background: #f8f6f3; color: var(--muted); font-size: .7rem; font-weight: 700; white-space: nowrap; }
+.attendance-report-badge-active, .attendance-report-badge-present { border-color: #b9e5c8; background: #ecf8f0; color: #247342; }
+.attendance-report-badge-ended { border-color: #ddd2c8; background: #f7f2ed; color: #65594f; }
+.attendance-report-badge-unopened, .attendance-report-badge-pending { border-color: #e8e1da; background: #f8f6f3; color: #766c64; }
+.attendance-report-badge-excused { border-color: #d7c7f3; background: #f5f0fc; color: #6741a5; }
+.attendance-report-badge-retry { border-color: #ffd3ae; background: #fff3e8; color: #b84d08; }
+.attendance-report-badge-rejected { border-color: #f0c3c3; background: #fff0f0; color: #a33a3a; }
+.attendance-report-note { min-width: 260px; max-width: 420px; white-space: normal; }
+.attendance-report-search { flex: 0 1 300px; min-width: 180px; padding: 9px 13px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--ink); font: inherit; }
+@media (max-width: 1100px) {
+  .attendance-report-kpis { grid-template-columns: repeat(3, minmax(130px, 1fr)); }
+}
+@media (max-width: 650px) {
+  .attendance-report-toolbar { grid-template-columns: 1fr; }
+  .attendance-report-kpis { grid-template-columns: repeat(2, minmax(120px, 1fr)); }
+  .attendance-report-heading { align-items: stretch; flex-direction: column; }
+  .attendance-report-search { flex-basis: auto; width: 100%; }
+}
 .attendance-student { margin: 18px 0; padding: 18px; }
 .attendance-student-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .attendance-student-head h2 { margin: 3px 0; font-size: 1.2rem; }

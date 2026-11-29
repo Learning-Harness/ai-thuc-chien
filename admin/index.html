@@ -223,6 +223,62 @@
         </form>
       </dialog>
     </div>
+
+    <div class="panel-page" id="pBaoCaoDiemDanh" data-title="Báo cáo điểm danh" hidden>
+      <p class="muted" id="attendanceReportMeta" data-meta>Đang tải dữ liệu điểm danh…</p>
+      <div class="tools" data-actions>
+        <button class="btn btn-primary" id="attendanceReportExport" type="button">Xuất báo cáo Excel (.xlsx)</button>
+      </div>
+      <section class="attendance-card attendance-report-card">
+        <div class="attendance-report-toolbar">
+          <label class="fld">Lớp
+            <select id="attendanceReportClass" aria-label="Lọc báo cáo theo lớp"><option value="">Tất cả lớp</option></select>
+          </label>
+          <label class="fld">Ngày học
+            <select id="attendanceReportDate" aria-label="Lọc báo cáo theo ngày"><option value="">Tất cả ngày</option></select>
+          </label>
+          <label class="fld">Trạng thái slot
+            <select id="attendanceReportState" aria-label="Lọc theo trạng thái slot">
+              <option value="">Tất cả trạng thái</option>
+              <option value="active">Đang mở</option>
+              <option value="ended">Đã kết thúc</option>
+              <option value="unopened">Chưa mở phiên</option>
+              <option value="issues">Có lượt bị từ chối / chờ quét</option>
+            </select>
+          </label>
+        </div>
+        <div class="attendance-report-kpis" id="attendanceReportKpis" aria-live="polite"></div>
+        <p class="err" id="attendanceReportErr" role="alert"></p>
+      </section>
+
+      <section class="attendance-card attendance-report-card">
+        <div class="attendance-report-heading">
+          <div><h2>Tổng hợp theo ngày và slot</h2><p class="muted">Mỗi dòng là một buổi trong lịch; số liệu lấy theo phiên mở gần nhất.</p></div>
+          <span class="attendance-report-count" id="attendanceReportSlotCount"></span>
+        </div>
+        <div class="table-wrap attendance-report-table-wrap">
+          <table class="attendance-report-table">
+            <thead><tr><th>Ngày / buổi</th><th>Lớp</th><th>Thời gian / phòng</th><th>Trạng thái phiên</th><th>Lượt mở</th><th>Sĩ số</th><th>Có mặt</th><th>Ngoại lệ</th><th>Chờ quét lại</th><th>Bị từ chối</th><th>Chưa có bản ghi</th><th>Tỷ lệ</th><th></th></tr></thead>
+            <tbody id="attendanceReportSlots"></tbody>
+          </table>
+          <p class="empty muted" id="attendanceReportEmpty" hidden>Không có slot phù hợp bộ lọc.</p>
+        </div>
+      </section>
+
+      <section class="attendance-card attendance-report-card">
+        <div class="attendance-report-heading">
+          <div><h2 id="attendanceReportDetailTitle">Chi tiết sinh viên</h2><p class="muted" id="attendanceReportDetailMeta">Chọn một slot ở bảng tổng hợp để xem danh sách.</p></div>
+          <input class="attendance-report-search" id="attendanceReportStudentSearch" type="search" placeholder="Tìm tên, email, MSSV…" aria-label="Tìm sinh viên trong slot">
+        </div>
+        <div class="table-wrap attendance-report-table-wrap">
+          <table class="attendance-report-detail-table">
+            <thead><tr><th>#</th><th>Sinh viên</th><th>Email</th><th>MSSV</th><th>Kết quả</th><th>GPS</th><th>Sai số</th><th>Ghi nhận lúc</th><th>Số lượt</th><th>Lý do / lịch sử</th></tr></thead>
+            <tbody id="attendanceReportStudents"></tbody>
+          </table>
+          <p class="empty muted" id="attendanceReportStudentEmpty" hidden>Không có sinh viên khớp tìm kiếm.</p>
+        </div>
+      </section>
+    </div>
     </div>
   </section>
 </main>
