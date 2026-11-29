@@ -1,6 +1,6 @@
 // Trang /lich: sinh viên trong danh sách đăng nhập Google, kiểm tra lại thông tin, rồi xem lịch học chính thức
 // của lớp mình (admin xếp lớp vào students/{email}.classId, lịch từng lớp nằm trong course.js). Quyền do firestore.rules kiểm soát.
-import { signInWithGoogle, signInWithDemoRole, signOutUser, onUserChange, readDocument, watchDocument, updateStudentInfo } from "./lib/firebase.js";
+import { signInWithGoogle, signInWithDemoRole, signOutUser, onUserChange, readDocument, watchDocument, updateStudentInfo, refreshCurrentUserToken } from "./lib/firebase.js";
 import { MAJORS } from "./lib/majors.js";
 import { enhanceSelects } from "./components/dropdown.js";
 import { createClawdWalker } from "./components/clawd-walker.js";
@@ -197,8 +197,12 @@ function renderStudentAttendance() {
   $("scanAttendanceBtn").textContent = retryAllowed ? "Điểm danh lại" : "Quét QR điểm danh";
   $("scanAttendanceBtn").disabled = !!attendanceRecord && !retryAllowed;
   if (attendanceRecord) {
-    const outcome = retryAllowed ? "Giảng viên đã cho phép điểm danh lại. Hãy quét QR mới trong lớp." : attendanceRecord.status === "present" ? "Điểm danh thành công." : attendanceRecord.status === "excused" ? "Đã được giảng viên duyệt ngoại lệ." : "Lần điểm danh này bị từ chối; hãy báo giảng viên nếu cần xét ngoại lệ.";
-    $("studentAttendanceResult").textContent = `${outcome} Kết quả GPS gần nhất: ${attendanceRecord.gpsResult || "—"}; sai số: ${attendanceRecord.accuracyMeters == null ? "không có" : Math.round(attendanceRecord.accuracyMeters) + " m"}.`;
+    const outcome = retryAllowed
+      ? "Giảng viên đã cho phép điểm danh lại. Hãy quét QR mới trong lớp."
+      : attendanceRecord.status === "present" || attendanceRecord.status === "excused"
+        ? "Điểm danh thành công."
+        : "Bạn hiện không có mặt ở lớp.";
+    $("studentAttendanceResult").textContent = outcome;
   } else $("studentAttendanceResult").textContent = "";
 }
 
@@ -235,7 +239,7 @@ async function handleAttendanceQr(raw) {
   stopCamera();
   $("scanAttendanceBtn").hidden = true;
   $("scanAttendanceBtn").disabled = true;
-  $("studentAttendanceErr").textContent = "Đang kiểm tra vị trí và gửi điểm danh…";
+  $("studentAttendanceErr").textContent = "Đang gửi điểm danh…";
   try {
     const config = await readDocument("attendance/config");
     if (!config?.center || !Number.isFinite(config.radiusMeters) || !Number.isFinite(config.accuracyThresholdMeters)) throw new Error("Chưa có cấu hình phạm vi GPS của trường.");
@@ -265,6 +269,7 @@ async function handleAttendanceQr(raw) {
     };
     if (attendanceRecord?.retryAllowed) {
       const attemptCount = (Number(attendanceRecord.attemptCount) || 1) + 1;
+      await refreshCurrentUserToken();
       await retryAttendanceRecord(id, { ...submission, attemptCount, retryAllowed: false });
       attendanceRecord = { ...attendanceRecord, ...submission, attemptCount, status, retryAllowed: false, submittedAt: new Date() };
     } else {
@@ -272,12 +277,17 @@ async function handleAttendanceQr(raw) {
       attendanceRecord = { id, ...submission, attemptCount: 1, status, submittedAt: new Date() };
     }
     renderStudentAttendance();
-    $("studentAttendanceErr").textContent = status === "present"
-      ? "Đã ghi nhận có mặt."
-      : "Không thể tự động xác nhận vị trí; giảng viên có thể xem xét ngoại lệ có lý do.";
+    $("studentAttendanceErr").textContent = "";
   } catch (e) {
+    if (import.meta.env.DEV && e.code === "auth/invalid-refresh-token") {
+      await signOutUser();
+      $("loginErr").textContent = "Phiên đăng nhập Auth Emulator đã hết hạn. Đăng nhập nhanh · Sinh viên rồi thử quét lại.";
+      return;
+    }
     $("studentAttendanceErr").textContent = e.code === "permission-denied"
-      ? "Điểm danh bị từ chối. Mã có thể đã hết hạn hoặc tài khoản đã có bản ghi cho buổi này."
+      ? attendanceRecord?.retryAllowed
+        ? "Chưa gửi được lượt điểm danh lại. Hãy quét QR đang còn hiệu lực trong phiên lớp."
+        : "Điểm danh bị từ chối. Mã có thể đã hết hạn hoặc tài khoản đã có bản ghi cho buổi này."
       : `Không gửi được điểm danh: ${e.code || e.message}`;
     renderStudentAttendance();
   }

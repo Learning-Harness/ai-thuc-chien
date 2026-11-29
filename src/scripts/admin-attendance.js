@@ -13,6 +13,7 @@ import "../styles/attendance.css";
 
 const $ = id => document.getElementById(id);
 const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_ACCESS_TOKEN;
+const DEFAULT_FPT_HCM_CENTER = { latitude: 10.84142, longitude: 106.81004 };
 const el = (tag, cls, text) => { const node = document.createElement(tag); if (cls) node.className = cls; if (text != null) node.textContent = text; return node; };
 let reasonDialogReady = false;
 let reasonDialogResolve = null;
@@ -92,7 +93,8 @@ export function startAttendanceAdmin(user) {
   const err = $("attendanceErr"), mapErr = $("mapErr");
   let current = null, sessions = [], records = [], config = null, center = null;
   let qrDataUrl = "", qrRenderVersion = 0;
-  let map = null, marker = null, deviceMarker = null, stopCurrent = null, stopSessions = null, stopRecords = null;
+  let activeQrRotationSeconds = 60, openQrAfterStart = false;
+  let map = null, marker = null, stopCurrent = null, stopSessions = null, stopRecords = null;
   let timer = null, rotating = false, watchedSessionId = "";
 
   for (const [id, cls] of Object.entries(CLASSES)) classSelect.add(new Option(cls.name, id));
@@ -121,9 +123,12 @@ export function startAttendanceAdmin(user) {
   async function initializeMap() {
     // Đọc ban đầu chỉ để nạp tâm đã lưu; lỗi kết nối tạm thời không chặn bản đồ hiển thị.
     config = await readDocument("attendance/config").catch(() => null);
-    if (config?.center && Number.isFinite(config.center.latitude) && Number.isFinite(config.center.longitude)) center = config.center;
+    center = config?.center && Number.isFinite(config.center.latitude) && Number.isFinite(config.center.longitude)
+      ? config.center
+      : DEFAULT_FPT_HCM_CENTER;
     $("geofenceRadius").value = config?.radiusMeters ?? "100";
     $("geofenceAccuracy").value = config?.accuracyThresholdMeters ?? "100";
+    $("attendanceQrRotationSeconds").value = config?.qrRotationSeconds ?? "60";
 
     if (!MAPBOX_TOKEN) {
       mapErr.textContent = "Thiếu VITE_MAPBOX_ACCESS_TOKEN. Thêm public token vào .env.local rồi khởi động lại dev server để dùng bản đồ.";
@@ -133,8 +138,8 @@ export function startAttendanceAdmin(user) {
     map = new mapboxgl.Map({
       container: "geofenceMap",
       style: "mapbox://styles/mapbox/streets-v12",
-      center: center ? [center.longitude, center.latitude] : [106, 16],
-      zoom: center ? 15 : 5,
+      center: [center.longitude, center.latitude],
+      zoom: 15,
       attributionControl: true
     });
     map.addControl(new mapboxgl.NavigationControl(), "top-right");
@@ -144,33 +149,8 @@ export function startAttendanceAdmin(user) {
       map.addLayer({ id: "geofence-line", type: "line", source: "geofence", paint: { "line-color": "#f97316", "line-width": 2 } });
       if (center) setCenter(center, false);
       map.resize();
-      focusDeviceLocation();
     });
     map.on("click", event => setCenter({ latitude: event.lngLat.lat, longitude: event.lngLat.lng }));
-  }
-
-  function focusDeviceLocation() {
-    if (!navigator.geolocation) {
-      mapErr.textContent = "Thiết bị không hỗ trợ GPS; bản đồ giữ nguyên vị trí hiện tại.";
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(position => {
-      const location = { latitude: position.coords.latitude, longitude: position.coords.longitude };
-      const hasSavedCenter = !!center;
-      if (!hasSavedCenter) setCenter(location, false);
-      if (hasSavedCenter && !deviceMarker) {
-        deviceMarker = new mapboxgl.Marker({ color: "#2563eb" })
-          .setLngLat([location.longitude, location.latitude])
-          .setPopup(new mapboxgl.Popup({ offset: 24 }).setText("Vị trí GPS của thiết bị cấu hình"))
-          .addTo(map);
-      } else if (deviceMarker) deviceMarker.setLngLat([location.longitude, location.latitude]);
-      map.flyTo({ center: [location.longitude, location.latitude], zoom: 17 });
-    }, error => {
-      const message = error.code === error.PERMISSION_DENIED
-        ? "Trình duyệt chưa được cấp quyền vị trí. Cho phép Location để bản đồ tự focus GPS của thiết bị."
-        : "Không lấy được GPS thiết bị; kiểm tra quyền vị trí và HTTPS rồi thử lại.";
-      mapErr.textContent = message;
-    }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 });
   }
 
   function setCenter(next, fly = true) {
@@ -209,6 +189,7 @@ export function startAttendanceAdmin(user) {
     }
     const cls = CLASSES[current.classId];
     const session = cls?.sessions?.[current.sessionIndex];
+    activeQrRotationSeconds = Number(current.qrRotationSeconds) || Number(config?.qrRotationSeconds) || 60;
     $("attendanceLiveTitle").textContent = `${cls?.short || current.classId} · ${session?.topic || "Buổi học"}`;
     $("attendanceLiveInfo").textContent = `${session ? dateLabel(session.date) + " · " + session.from + "–" + session.to + " · " + session.room : ""} · QR đang hoạt động`;
     if (current.currentToken) renderQr(current.sessionId, current.currentToken);
@@ -229,6 +210,10 @@ export function startAttendanceAdmin(user) {
       $("attendanceQr").src = dataUrl;
       if ($("attendanceQrDialog").open) $("attendanceQrFullscreen").src = dataUrl;
       $("attendanceQrOpen").disabled = false;
+      if (openQrAfterStart && current?.active && current.sessionId === sessionId) {
+        openQrAfterStart = false;
+        openFullscreenQr();
+      }
     } catch (e) { err.textContent = `Không tạo được QR: ${e.message}`; }
   }
 
@@ -262,7 +247,7 @@ export function startAttendanceAdmin(user) {
     try {
       await saveAttendanceDocument("attendance/current", {
         currentToken: token,
-        tokenExpiresAt: attendanceExpiry(Date.now() + 60_000)
+        tokenExpiresAt: attendanceExpiry(Date.now() + activeQrRotationSeconds * 1000)
       });
     } catch (e) {
       err.textContent = `Không đổi được mã QR: ${e.code || e.message}`;
@@ -289,24 +274,31 @@ export function startAttendanceAdmin(user) {
       return;
     }
     if (!config?.center || !Number.isFinite(config.radiusMeters) || !Number.isFinite(config.accuracyThresholdMeters)) {
-      err.textContent = "Chưa lưu cấu hình GPS. Hãy đặt tâm trên bản đồ, bấm Lưu cấu hình GPS rồi mới Bắt đầu để tạo mã QR.";
+      err.textContent = "Chưa lưu cấu hình điểm danh. Hãy xác nhận tâm và phạm vi GPS, thời gian đổi QR rồi bấm Lưu cấu hình trước khi Bắt đầu.";
       return;
     }
+    activeQrRotationSeconds = Number(config.qrRotationSeconds) || 60;
     const sessionId = crypto.randomUUID();
     const initialToken = crypto.randomUUID().replaceAll("-", "");
     const doc = {
       sessionId, classId, sessionIndex, date: session.date, from: session.from, to: session.to,
       room: session.room, topic: session.topic, active: true,
       startedBy: String(user?.email || "").toLowerCase(), startedAt: new Date(),
-      currentToken: initialToken, tokenExpiresAt: attendanceExpiry(Date.now() + 60_000)
+      qrRotationSeconds: activeQrRotationSeconds,
+      currentToken: initialToken, tokenExpiresAt: attendanceExpiry(Date.now() + activeQrRotationSeconds * 1000)
     };
     $("attendanceStart").disabled = true;
+    openQrAfterStart = true;
     try {
       const { currentToken, tokenExpiresAt, ...sessionHistory } = doc;
       await saveAttendanceDocument(`attendanceSessions/${sessionId}`, sessionHistory);
       await replaceAttendanceDocument("attendance/current", doc);
+      current = doc;
+      renderCurrent();
+      renderHistory();
       err.textContent = "";
     } catch (e) {
+      openQrAfterStart = false;
       err.textContent = `Không mở được phiên: ${e.code || e.message}`;
       $("attendanceStart").disabled = false;
     }
@@ -331,14 +323,16 @@ export function startAttendanceAdmin(user) {
     mapErr.textContent = "";
     const radiusMeters = Number($("geofenceRadius").value);
     const accuracyThresholdMeters = Number($("geofenceAccuracy").value);
+    const qrRotationSeconds = Number($("attendanceQrRotationSeconds").value);
     if (!center) { mapErr.textContent = "Bấm lên bản đồ để chọn tâm khuôn viên trước."; return; }
     if (!Number.isInteger(radiusMeters) || radiusMeters < 1 || radiusMeters > 50000) { mapErr.textContent = "Bán kính phải là số nguyên từ 1 đến 50.000 mét."; return; }
     if (!Number.isInteger(accuracyThresholdMeters) || accuracyThresholdMeters < 1 || accuracyThresholdMeters > 1000) { mapErr.textContent = "Sai số GPS tối đa phải là số nguyên từ 1 đến 1.000 mét."; return; }
+    if (!Number.isInteger(qrRotationSeconds) || qrRotationSeconds < 10 || qrRotationSeconds > 600) { mapErr.textContent = "Thời gian đổi mã QR phải là số nguyên từ 10 đến 600 giây."; return; }
     $("geofenceSave").disabled = true;
     try {
-      config = { center, radiusMeters, accuracyThresholdMeters, configuredBy: String(user?.email || "").toLowerCase() };
+      config = { center, radiusMeters, accuracyThresholdMeters, qrRotationSeconds, configuredBy: String(user?.email || "").toLowerCase() };
       await saveAttendanceDocument("attendance/config", config);
-      mapErr.textContent = "Đã lưu cấu hình geofence.";
+      mapErr.textContent = "Đã lưu cấu hình GPS và thời gian đổi mã QR.";
       updateCircle();
     } catch (e) { mapErr.textContent = `Không lưu được: ${e.code || e.message}`; }
     finally { $("geofenceSave").disabled = false; }
@@ -366,10 +360,12 @@ export function startAttendanceAdmin(user) {
     const tbody = $("attendanceRows");
     tbody.replaceChildren(...records.map(record => {
       const tr = document.createElement("tr");
-      const outcome = record.status === "present" ? "Có mặt" : record.status === "excused" ? "Ngoại lệ đã duyệt" : "Bị từ chối";
+      const outcome = record.retryAllowed
+        ? "Được điểm danh lại · chờ sinh viên quét"
+        : record.status === "present" ? "Có mặt" : record.status === "excused" ? "Ngoại lệ đã duyệt" : "Bị từ chối";
       [record.studentName || "—", record.studentEmail || "—"].forEach(value => tr.append(el("td", null, value)));
       const result = el("td");
-      result.append(el("span", null, `${outcome} · ${record.gpsResult || "—"}${record.retryAllowed ? " · Đã cho phép thử lại" : ""}`));
+      result.append(el("span", null, `${outcome} · ${record.gpsResult || "—"}`));
       if (record.reviewReason) result.append(el("small", "attendance-review-note", record.reviewReason));
       if (record.retryHistory?.length) {
         const details = document.createElement("details");
@@ -383,17 +379,20 @@ export function startAttendanceAdmin(user) {
       tr.append(result);
       [record.accuracyMeters == null ? "Không có" : `${Math.round(record.accuracyMeters)} m`, formatAttendanceTime(record.submittedAt)].forEach(value => tr.append(el("td", null, value)));
       const action = el("td");
-      const button = el("button", "btn btn-ghost btn-sm", record.status === "present" ? "Sửa trạng thái" : "Duyệt ngoại lệ");
+      if (["rejected", "excused"].includes(record.status)) {
+        const sessionIsActive = current?.active === true && current.sessionId === record.sessionId;
+        const retry = el("button", "btn btn-primary btn-sm", record.retryAllowed
+          ? "Đã cho phép · chờ quét"
+          : sessionIsActive ? "Cho điểm danh lại" : "Mở phiên để điểm danh lại");
+        retry.type = "button";
+        retry.disabled = !!record.retryAllowed || !sessionIsActive;
+        retry.addEventListener("click", () => grantRetry(record, retry));
+        action.append(retry);
+      }
+      const button = el("button", "btn btn-ghost btn-sm", record.status === "rejected" ? "Duyệt ngoại lệ" : "Đánh dấu vắng mặt");
       button.type = "button";
       button.addEventListener("click", () => reviewRecord(record));
       action.append(button);
-      if (record.status === "rejected") {
-        const retry = el("button", "btn btn-ghost btn-sm", record.retryAllowed ? "Đã cho phép · chờ quét" : "Cho điểm danh lại");
-        retry.type = "button";
-        retry.disabled = !!record.retryAllowed;
-        retry.addEventListener("click", () => grantRetry(record));
-        action.append(retry);
-      }
       tr.append(action);
       return tr;
     }));
@@ -404,17 +403,17 @@ export function startAttendanceAdmin(user) {
   }
 
   async function reviewRecord(record) {
-    const status = ["present", "excused"].includes(record.status) ? "rejected" : "present";
-    const action = status === "present" ? "duyệt ngoại lệ thành có mặt" : "đổi trạng thái thành bị từ chối";
+    const nextStatus = record.status === "rejected" ? "excused" : "rejected";
+    const action = nextStatus === "excused" ? "duyệt ngoại lệ" : "đánh dấu sinh viên vắng mặt";
     const reason = await requestAttendanceReason({
-      title: status === "present" ? "Duyệt ngoại lệ" : "Sửa trạng thái điểm danh",
+      title: nextStatus === "excused" ? "Duyệt ngoại lệ" : "Đánh dấu vắng mặt",
       description: `Nhập lý do ${action}. Lý do sẽ được lưu cùng bản ghi.`,
-      confirmLabel: status === "present" ? "Duyệt ngoại lệ" : "Lưu thay đổi"
+      confirmLabel: nextStatus === "excused" ? "Duyệt ngoại lệ" : "Đánh dấu vắng mặt"
     });
     if (reason == null) return;
     try {
       await reviewAttendanceRecord(record.id, {
-        status: status === "present" ? "excused" : "rejected",
+        status: nextStatus,
         reviewReason: reason,
         reviewedBy: String(user?.email || "").toLowerCase(),
         retryAllowed: false
@@ -423,14 +422,20 @@ export function startAttendanceAdmin(user) {
     } catch (e) { err.textContent = `Không sửa được bản ghi: ${e.code || e.message}`; }
   }
 
-  async function grantRetry(record) {
-    if (record.status !== "rejected" || record.retryAllowed) return;
+  async function grantRetry(record, button) {
+    if (!["rejected", "excused"].includes(record.status) || record.retryAllowed) return;
+    if (!current?.active || current.sessionId !== record.sessionId) {
+      err.textContent = "Hãy mở đúng phiên điểm danh để sinh viên có QR đang hoạt động và quét lại.";
+      return;
+    }
     const reason = await requestAttendanceReason({
       title: "Cho phép điểm danh lại",
       description: `Cấp một lượt quét QR mới cho ${record.studentName || record.studentEmail}. Nhập lý do để lưu vào lịch sử.`,
       confirmLabel: "Cho điểm danh lại"
     });
     if (reason == null) return;
+    if (button) button.disabled = true;
+    err.textContent = "Đang cấp lượt điểm danh lại…";
     const attemptCount = Math.max(1, Number(record.attemptCount) || 1);
     const retryHistory = [...(record.retryHistory || []), {
       attempt: attemptCount,
@@ -441,6 +446,7 @@ export function startAttendanceAdmin(user) {
       retryReason: reason
     }];
     try {
+      await refreshCurrentUserToken();
       await grantAttendanceRetry(record.id, {
         retryAllowed: true,
         retryReason: reason,
@@ -449,7 +455,18 @@ export function startAttendanceAdmin(user) {
         retryHistory
       });
       err.textContent = "Đã cho phép điểm danh lại; sinh viên hãy quét QR mới trong thời gian còn hiệu lực.";
-    } catch (e) { err.textContent = `Không cấp được lượt điểm danh lại: ${e.code || e.message}`; }
+    } catch (e) {
+      if (import.meta.env.DEV && e.code === "auth/invalid-refresh-token") {
+        await signOutUser();
+        $("loginErr").textContent = "Phiên đăng nhập Auth Emulator đã hết hạn. Đăng nhập nhanh · Quản trị rồi thử lại.";
+        return;
+      }
+      err.textContent = e.code === "permission-denied"
+        ? "Firestore Emulator từ chối thao tác. Kiểm tra tài khoản quản trị và rules đang chạy trên emulator."
+        : `Không cấp được lượt điểm danh lại: ${e.code || e.message}`;
+    } finally {
+      if (button?.isConnected) button.disabled = !!record.retryAllowed;
+    }
   }
 
   classSelect.addEventListener("change", fillSessionOptions);

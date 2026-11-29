@@ -150,7 +150,7 @@
             <h3 id="attendanceLiveTitle"></h3>
             <p class="muted" id="attendanceLiveInfo"></p>
             <p class="mono" id="attendanceCountdown"></p>
-            <p class="muted">Mã QR đổi mỗi phút, mã cũ hết hạn ngay khi thay.</p>
+            <p class="muted">Mã QR đổi theo thời gian cấu hình; mã cũ hết hạn ngay khi thay.</p>
           </div>
           <button class="attendance-qr-trigger" id="attendanceQrOpen" type="button" aria-haspopup="dialog" aria-label="Phóng to mã QR điểm danh">
             <img id="attendanceQr" alt="Mã QR điểm danh đang hoạt động">
@@ -174,7 +174,7 @@
             <p class="attendance-qr-countdown" id="attendanceQrCountdown"></p>
             <p class="attendance-qr-hint">Sinh viên mở camera trên trang lịch học và quét mã này tại lớp.</p>
           </main>
-          <footer class="attendance-qr-footer">Mã QR tự đổi sau mỗi phút · Mã cũ hết hiệu lực ngay khi đổi</footer>
+          <footer class="attendance-qr-footer">Mã QR tự đổi theo thời gian cấu hình · Mã cũ hết hiệu lực ngay khi đổi</footer>
         </div>
       </dialog>
 
@@ -186,10 +186,11 @@
         <div class="form-grid geofence-fields">
           <label class="fld">Bán kính khuôn viên (m)<input id="geofenceRadius" type="number" min="1" max="50000" step="1" inputmode="numeric"></label>
           <label class="fld">Sai số GPS tối đa (m)<input id="geofenceAccuracy" type="number" min="1" max="1000" step="1" inputmode="numeric"></label>
+          <label class="fld">Thời gian đổi mã QR (giây)<input id="attendanceQrRotationSeconds" type="number" min="10" max="600" step="1" value="60" inputmode="numeric"></label>
         </div>
         <div class="actions">
           <button class="btn btn-ghost" id="geofenceLocate" type="button">Đặt tâm tại vị trí thiết bị</button>
-          <button class="btn btn-primary" id="geofenceSave" type="button">Lưu cấu hình GPS</button>
+          <button class="btn btn-primary" id="geofenceSave" type="button">Lưu cấu hình</button>
         </div>
       </section>
 

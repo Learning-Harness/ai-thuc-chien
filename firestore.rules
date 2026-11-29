@@ -158,7 +158,7 @@ service cloud.firestore {
     }
 
     function validAdminRetryGrant() {
-      return resource.data.status == 'rejected'
+      return resource.data.status in ['rejected', 'excused']
         && resource.data.retryAllowed != true
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['retryAllowed', 'retryReason', 'retryAllowedBy', 'retryAllowedAt', 'attemptCount', 'retryHistory'])
         && request.resource.data.retryAllowed == true
