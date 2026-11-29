@@ -24,7 +24,7 @@ HTTP qua IP LAN có thể tải trang nhưng không phải secure context. Camer
 ## Dữ liệu Firestore
 
 - `attendance/config`: tâm geofence của khuôn viên, bán kính, ngưỡng sai số GPS và admin cấu hình.
-- `attendance/teachers`: `{ byEmail: { "<email viết thường>": ["modern", ...] } }`, giảng viên được điểm danh lớp nào. Chỉ admin ghi (ô **Giảng viên điểm danh** trên thẻ lớp ở mục Lớp).
+- `attendance/teachers`: `{ byEmail: { "<email viết thường>": ["modern", ...] }, names: { "<email>": "Họ tên" } }`, giảng viên được điểm danh lớp nào. Chỉ admin ghi (mục **Giảng viên** trên `/admin`).
 - `attendanceCurrent/{classId}`: phiên đang mở của từng lớp, mã QR hiện hành và thời điểm hết hạn. `attendance/current` là dạng cũ (một phiên chung), chỉ còn được đọc để tương thích.
 - `attendanceSessions/{sessionId}`: lịch sử các phiên.
 - `attendanceRecords/{sessionId}_{email}`: một bản ghi mỗi sinh viên/buổi, kết quả GPS, accuracy, trạng thái và thông tin duyệt ngoại lệ.
@@ -35,13 +35,13 @@ Không lưu tọa độ GPS của sinh viên hoặc khoảng cách đo được.
 
 Lịch hiển thị trạng thái của từng buổi từ bản ghi của chính sinh viên: chưa mở, đang mở, chưa điểm danh, có mặt, bị từ chối, ngoại lệ đã duyệt hoặc được phép điểm danh lại.
 
-Một buổi có thể được mở nhiều lần (vd. lỡ bấm Kết thúc rồi Bắt đầu lại), mỗi lần là một `sessionId` riêng. Lịch sinh viên, bảng bản ghi ở mục Điểm danh và Báo cáo điểm danh đều gộp bản ghi của mọi lần mở buổi đó: mỗi sinh viên lấy kết quả tốt nhất (có mặt hoặc ngoại lệ hơn bị từ chối), cùng mức thì lấy thao tác sau cùng (`bestRecordByStudent` trong `src/lib/attendance.js`). Sinh viên đã có mặt ở lần mở trước không phải quét lại; sinh viên bị từ chối ở lần trước quét QR của phiên mới.
+Một buổi có thể được mở nhiều lần (vd. lỡ bấm Kết thúc rồi Bắt đầu lại), mỗi lần là một `sessionId` riêng. Lịch sinh viên, bảng bản ghi ở tab Mở phiên và tab Báo cáo của mục Điểm danh đều gộp bản ghi của mọi lần mở buổi đó: mỗi sinh viên lấy kết quả tốt nhất (có mặt hoặc ngoại lệ hơn bị từ chối), cùng mức thì lấy thao tác sau cùng (`bestRecordByStudent` trong `src/lib/attendance.js`). Sinh viên đã có mặt ở lần mở trước không phải quét lại; sinh viên bị từ chối ở lần trước quét QR của phiên mới.
 
 Firestore Rules chỉ cho phép sinh viên đọc phiên thuộc lớp mình và bản ghi được lọc theo email cùng lớp của chính mình.
 
 ### Giảng viên điểm danh
 
-Admin gán email giảng viên cho từng lớp ở mục **Lớp** (nhiều email, cách nhau bằng dấu phẩy; một email có thể được gán nhiều lớp). Giảng viên đăng nhập `/admin` bằng Google và chỉ thấy hai mục **Điểm danh** và **Báo cáo điểm danh**, giới hạn ở lớp được gán: mở/kết thúc phiên, chiếu QR, đánh dấu vắng/ngoại lệ, cho điểm danh lại, xem báo cáo và tải Excel. Giảng viên không xem đăng ký, không sửa sinh viên, không đổi phạm vi GPS, không xoá phiên/bản ghi và không thấy lớp khác. Giới hạn này nằm ở `firestore.rules` (`isTeacherOf(classId)`, đọc `attendance/teachers`); mọi truy vấn của giảng viên đều lọc `classId`, nên rules chứng minh được truy vấn chỉ trả dữ liệu lớp mình. Bỏ email khỏi ô và lưu là thu hồi quyền ngay.
+Admin thêm giảng viên ở mục **Giảng viên** (email Google, họ tên, tick lớp; một người có thể dạy nhiều lớp). Admin có mọi quyền của giảng viên (mở phiên, điểm danh tay) và thêm tab Cấu hình. Giảng viên đăng nhập `/admin` bằng Google và chỉ thấy mục **Điểm danh** (hai tab Mở phiên và Báo cáo), giới hạn ở lớp được gán: mở/kết thúc phiên, chiếu QR, đánh dấu vắng/ngoại lệ, cho điểm danh lại, xem báo cáo và tải Excel. Giảng viên không xem đăng ký, không sửa sinh viên, không đổi phạm vi GPS, không xoá phiên/bản ghi và không thấy lớp khác. Giới hạn này nằm ở `firestore.rules` (`isTeacherOf(classId)`, đọc `attendance/teachers`); mọi truy vấn của giảng viên đều lọc `classId`, nên rules chứng minh được truy vấn chỉ trả dữ liệu lớp mình. Xoá giảng viên hoặc bỏ tick lớp là thu hồi quyền ngay. **Điểm danh tay:** bảng ở tab Mở phiên liệt kê cả lớp; sinh viên chưa có bản ghi có nút Điểm danh tay (bắt buộc lý do, buổi phải được mở ít nhất một lần). Bản ghi là `present` với `gpsResult: "manual"`, rules `validManualAttendance` chỉ cho admin hoặc giảng viên của lớp, phiên và sinh viên phải thuộc lớp đó. Mỗi phiên mở tối đa 15 phút rồi tự kết thúc (khi trang của người mở còn mở); màn chiếu QR chỉ có mã và đồng hồ đếm ngược.
 
 ## Giới hạn bảo vệ
 

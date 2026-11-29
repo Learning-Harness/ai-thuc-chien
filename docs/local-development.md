@@ -105,7 +105,7 @@ Trong môi trường development, trang đăng nhập có nút đăng nhập nha
 4. Xác nhận tâm, bán kính khuôn viên, sai số GPS tối đa và thời gian đổi QR; lưu cấu hình. Cấu hình chỉ ghi vào Firestore Emulator khi đang dùng `npm run dev`.
 5. Chọn lớp và buổi học, bấm **Bắt đầu**. QR và trạng thái phiên sẽ hiện trong giao diện admin. Có thể kết thúc bằng **Kết thúc**.
 6. Đăng nhập sinh viên demo tại `/lich/`, mở buổi đang điểm danh, cấp quyền camera/vị trí nếu trình duyệt yêu cầu và quét QR.
-7. Trở lại admin để xem kết quả, cho phép điểm danh lại, duyệt ngoại lệ và mở tab **Báo cáo điểm danh** để lọc/xuất Excel.
+7. Trở lại admin để xem kết quả, cho phép điểm danh lại, duyệt ngoại lệ và mở tab **Báo cáo** trong mục Điểm danh để lọc/xuất Excel.
 
 Camera và GPS trên `localhost` chỉ dùng vị trí/camera của chính máy đang mở trang. Nếu kiểm tra trên điện thoại, xem phần LAN bên dưới.
 

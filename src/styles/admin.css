@@ -113,7 +113,7 @@ td.hit { background: var(--orange-soft); color: var(--orange-deep); font-weight:
 .cls-card .table-wrap { border-radius: 12px; }
 .sess-table { min-width: 640px; }
 .cls-acts { display: flex; flex-wrap: wrap; gap: 8px; }
-.zalo-row, .teacher-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0 0 14px; }
+.zalo-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0 0 14px; }
 .zalo-k { font-size: .82rem; font-weight: 600; color: var(--muted); }
 .zalo-in { flex: 1 1 260px; min-width: 0; font: inherit; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); }
 .zalo-hint { font-size: .85rem; }

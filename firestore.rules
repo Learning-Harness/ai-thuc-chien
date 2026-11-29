@@ -181,6 +181,26 @@ service cloud.firestore {
         && request.resource.data.retryAllowed == false;
     }
 
+    // Điểm danh tay: admin/giảng viên ghi "Có mặt" cho sinh viên chưa có bản ghi của một phiên đã mở, kèm lý do.
+    // Phiên phải thuộc đúng lớp và sinh viên phải nằm trong lớp đó.
+    function validManualAttendance(recordId) {
+      let d = request.resource.data;
+      let sessionPath = /databases/$(database)/documents/attendanceSessions/$(d.sessionId);
+      let studentPath = /databases/$(database)/documents/students/$(d.studentEmail);
+      return d.keys().hasOnly(["sessionId", "classId", "studentEmail", "studentName", "status", "gpsResult", "accuracyMeters", "submittedAt", "attemptCount", "retryAllowed", "reviewReason", "reviewedBy", "reviewedAt"])
+        && d.keys().hasAll(["sessionId", "classId", "studentEmail", "studentName", "status", "gpsResult", "accuracyMeters", "submittedAt", "attemptCount", "retryAllowed", "reviewReason", "reviewedBy", "reviewedAt"])
+        && d.sessionId is string && d.studentEmail is string
+        && recordId == d.sessionId + "_" + d.studentEmail
+        && exists(sessionPath) && get(sessionPath).data.classId == d.classId
+        && exists(studentPath) && get(studentPath).data.get("classId", "") == d.classId
+        && d.studentName is string && d.studentName.size() <= 120
+        && d.status == "present" && d.gpsResult == "manual" && d.accuracyMeters == null
+        && d.attemptCount == 1 && d.retryAllowed == false
+        && d.submittedAt == request.time && d.reviewedAt == request.time
+        && d.reviewReason is string && d.reviewReason.size() >= 5 && d.reviewReason.size() <= 500
+        && d.reviewedBy == request.auth.token.email.lower();
+    }
+
     function validAdminRetryGrant() {
       return resource.data.status in ['rejected', 'excused']
         && resource.data.retryAllowed != true
@@ -232,7 +252,8 @@ service cloud.firestore {
         && resource.data.classId == myStudentClass()
         && resource.data.studentEmail == myEmail())
         || isTeacherOf(resource.data.classId);
-      allow create: if isListed()
+      allow create: if ((isAdmin() || isTeacherOf(request.resource.data.classId)) && validManualAttendance(recordId))
+        || isListed()
         && request.resource.data.keys().hasOnly(['sessionId', 'classId', 'studentEmail', 'studentName', 'status', 'gpsResult', 'accuracyMeters', 'token', 'submittedAt', 'attemptCount'])
         && request.resource.data.keys().hasAll(['sessionId', 'classId', 'studentEmail', 'studentName', 'status', 'gpsResult', 'accuracyMeters', 'token', 'submittedAt', 'attemptCount'])
         && request.resource.data.sessionId is string

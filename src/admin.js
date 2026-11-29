@@ -6,17 +6,18 @@ import { createSidebar } from "./components/sidebar.js";
 import { createPageHeader } from "./components/page-header.js";
 import { downloadCsv } from "./lib/csv.js";
 import { startSchedule } from "./scripts/admin-schedule.js";
+import { startTeachers } from "./scripts/admin-teachers.js";
 import { MAJORS } from "./lib/majors.js";
 
 const $ = id => document.getElementById(id);
 const views = ["vLoading", "vLogin", "vDenied", "vList"];
 const showView = id => views.forEach(v => { $(v).hidden = v !== id; });
 
-let all = [], stopWatch = null, stopSchedule = null, stopAttendance = null, stopAttendanceReport = null;
+let all = [], stopWatch = null, stopSchedule = null, stopTeachers = null, stopAttendance = null, stopAttendanceReport = null;
 let adminUser = null, attendanceLoad = 0, attendanceReportLoad = 0;
 // null = admin (mọi lớp); mảng id lớp = giảng viên, chỉ thấy Điểm danh và Báo cáo của các lớp đó (gán ở mục Lớp)
 let staffClasses = null, userGen = 0;
-const ADMIN_ONLY = ["dang-ky", "sinh-vien", "lop"];
+const ADMIN_ONLY = ["dang-ky", "sinh-vien", "lop", "giang-vien"];
 
 const toDate = ts => (ts && typeof ts.toDate === "function" ? ts.toDate() : null);
 const fmtDate = ts => { const d = toDate(ts); return d ? d.toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" }) : "—"; };
@@ -30,25 +31,52 @@ const ICONS = {
   list: '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2M9 12h6M9 16h6"/>',
   users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
   layers: '<path d="m12 2 10 5-10 5L2 7l10-5z"/><path d="m2 17 10 5 10-5M2 12l10 5 10-5"/>',
-  check: '<path d="M20 6 9 17l-5-5"/><circle cx="12" cy="12" r="10"/>',
-  chart: '<path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-5 5"/>'
+  teacher: '<path d="M22 10 12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 2 9 2 12 0v-5"/>',
+  check: '<path d="M20 6 9 17l-5-5"/><circle cx="12" cy="12" r="10"/>'
 };
 const NAV_ITEMS = [
   { id: "dang-ky", label: "Đăng ký", panel: "pDangKy", icon: ICONS.list },
   { id: "sinh-vien", label: "Sinh viên", panel: "pSinhVien", icon: ICONS.users },
   { id: "lop", label: "Lớp", panel: "pLop", icon: ICONS.layers },
-  { id: "diem-danh", label: "Điểm danh", panel: "pDiemDanh", icon: ICONS.check },
-  { id: "bao-cao-diem-danh", label: "Báo cáo điểm danh", panel: "pBaoCaoDiemDanh", icon: ICONS.chart }
+  { id: "giang-vien", label: "Giảng viên", panel: "pGiangVien", icon: ICONS.teacher },
+  { id: "diem-danh", label: "Điểm danh", panel: "pDiemDanh", icon: ICONS.check }
 ];
+// Mục Điểm danh có hai tab: Mở phiên và Báo cáo (báo cáo chỉ tải khi mở tab). Link cũ #bao-cao-diem-danh mở thẳng tab Báo cáo
+let attendanceTab = "run";
+function mapOldReportHash() {
+  if (location.hash !== "#bao-cao-diem-danh") return false;
+  attendanceTab = "report";
+  history.replaceState(null, "", location.pathname + location.search + "#diem-danh");
+  return true;
+}
+mapOldReportHash();
+// Đăng ký trước sidebar để hash đã được đổi sang #diem-danh khi sidebar xử lý hashchange
+addEventListener("hashchange", () => { if (mapOldReportHash()) showAttendanceTab("report"); });
 const nav = createSidebar({
   label: "Mục quản trị",
   items: NAV_ITEMS,
   onChange: id => {
     if (id === "diem-danh") loadAttendancePanel();
-    if (id === "bao-cao-diem-danh") loadAttendanceReport();
+    if (id === "diem-danh" && attendanceTab === "report") loadAttendanceReport();
   }
 });
 $("sidebarSlot").replaceWith(nav.el);
+
+function showAttendanceTab(tab) {
+  attendanceTab = tab;
+  document.querySelectorAll("[data-attendance-tab]").forEach(button => {
+    const on = button.dataset.attendanceTab === tab;
+    button.setAttribute("aria-selected", String(on));
+    button.setAttribute("aria-pressed", String(on));
+  });
+  $("attendanceRunView").hidden = tab !== "run";
+  $("attendanceReportView").hidden = tab !== "report";
+  $("attendanceConfigView").hidden = tab !== "config";
+  if (tab === "report" && nav.current === "diem-danh") loadAttendanceReport();
+}
+document.querySelectorAll("[data-attendance-tab]").forEach(button =>
+  button.addEventListener("click", () => showAttendanceTab(button.dataset.attendanceTab)));
+showAttendanceTab(attendanceTab);
 
 // Đầu trang của từng mục: breadcrumb Quản trị / khoá / mục, tiêu đề (data-title), dòng tóm tắt [data-meta] và nút [data-actions]
 for (const item of NAV_ITEMS) {
@@ -104,8 +132,9 @@ function startWatch(user) {
       : "Không tải được dữ liệu: " + err.message;
   });
   stopSchedule = startSchedule({ majors: MAJORS, registrations: () => all, setBadge: nav.setBadge, select: nav.select });
+  stopTeachers = startTeachers({ setBadge: nav.setBadge });
   if (nav.current === "diem-danh") loadAttendancePanel();
-  if (nav.current === "bao-cao-diem-danh") loadAttendanceReport();
+  if (nav.current === "diem-danh" && attendanceTab === "report") loadAttendanceReport();
 }
 
 function loadAttendancePanel() {
@@ -136,6 +165,7 @@ onUserChange(async user => {
   const my = ++userGen;
   if (stopWatch) { stopWatch(); stopWatch = null; }
   if (stopSchedule) { stopSchedule(); stopSchedule = null; }
+  if (stopTeachers) { stopTeachers(); stopTeachers = null; }
   adminUser = null;
   staffClasses = null;
   attendanceLoad++;
@@ -147,6 +177,9 @@ onUserChange(async user => {
   $("whoMail").textContent = user.email;
   if (isAdminEmail(user.email)) {
     nav.setHidden(ADMIN_ONLY, false);
+    // Admin có đủ quyền của giảng viên (mở phiên, điểm danh tay) cộng thêm Cấu hình
+    $("attendanceTabRun").hidden = false;
+    $("attendanceTabConfig").hidden = false;
     adminUser = user;
     showView("vList");
     startWatch(user);
@@ -161,8 +194,11 @@ onUserChange(async user => {
   adminUser = user;
   showView("vList");
   nav.setHidden(ADMIN_ONLY, true); // đang ở mục bị ẩn thì tự chuyển sang Điểm danh
+  $("attendanceTabRun").hidden = false;
+  $("attendanceTabConfig").hidden = true; // cấu hình GPS/QR chỉ admin
+  if (attendanceTab === "config") showAttendanceTab("run");
   if (nav.current === "diem-danh") loadAttendancePanel();
-  if (nav.current === "bao-cao-diem-danh") loadAttendanceReport();
+  if (nav.current === "diem-danh" && attendanceTab === "report") loadAttendanceReport();
 });
 
 $("signInBtn").addEventListener("click", async () => {

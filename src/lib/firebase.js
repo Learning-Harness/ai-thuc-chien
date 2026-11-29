@@ -120,6 +120,9 @@ export const saveAttendanceRecord = (id, data) => setDoc(doc(db, "attendanceReco
 
 export const reviewAttendanceRecord = (id, data) => updateDoc(doc(db, "attendanceRecords", id), { ...data, reviewedAt: serverTimestamp() });
 
+// Điểm danh tay (admin/giảng viên): tạo bản ghi "Có mặt" cho sinh viên chưa quét, firestore.rules kiểm tra validManualAttendance
+export const createManualAttendance = (id, data) => setDoc(doc(db, "attendanceRecords", id), { ...data, submittedAt: serverTimestamp(), reviewedAt: serverTimestamp() });
+
 export const grantAttendanceRetry = (id, data) => updateDoc(doc(db, "attendanceRecords", id), { ...data, retryAllowedAt: serverTimestamp() });
 
 export const retryAttendanceRecord = (id, data) => updateDoc(doc(db, "attendanceRecords", id), { ...data, submittedAt: serverTimestamp() });

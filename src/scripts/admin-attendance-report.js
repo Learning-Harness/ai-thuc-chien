@@ -29,7 +29,8 @@ const GPS_LABELS = {
   inside: "Trong khuôn viên",
   outside: "Ngoài khuôn viên",
   poor_accuracy: "Sai số GPS cao",
-  unavailable: "Không lấy được GPS"
+  unavailable: "Không lấy được GPS",
+  manual: "Điểm danh tay"
 };
 
 // classIds: các lớp giảng viên được gán; bỏ trống (admin) là mọi lớp
@@ -40,12 +41,7 @@ export function startAttendanceReport(classIds = null) {
   const isAdmin = !classIds;
   const allowed = Object.entries(CLASSES).filter(([classId]) => isAdmin || classIds.includes(classId));
 
-  // Dựng lại bộ lọc mỗi lần mở (đổi tài khoản admin ↔ giảng viên thì danh sách lớp khác nhau)
-  $("attendanceReportClass").replaceChildren(new Option(isAdmin ? "Tất cả lớp" : "Tất cả lớp của tôi", ""),
-    ...allowed.map(([classId, cls]) => new Option(cls.name, classId)));
-  const dates = [...new Set(allowed.flatMap(([, cls]) => cls.sessions.map(session => session.date)))].sort();
-  $("attendanceReportDate").replaceChildren(new Option("Tất cả ngày", ""),
-    ...dates.map(date => new Option(`${dayLabel(date)} · ${dateLabel(date)}`, date)));
+  let classFilter = ""; // nút lọc lớp trên lịch tổng hợp; rỗng là tất cả lớp được xem
 
   function buildSlots() {
     const sortedSessions = [...sessions].sort((a, b) => timestampMs(b.startedAt) - timestampMs(a.startedAt));
@@ -105,42 +101,20 @@ export function startAttendanceReport(classIds = null) {
   }
 
   function visibleSlots(allSlots) {
-    const classId = $("attendanceReportClass").value;
-    const date = $("attendanceReportDate").value;
-    const state = $("attendanceReportState").value;
-    return allSlots.filter(slot => {
-      if (classId && slot.classId !== classId) return false;
-      if (date && slot.scheduled.date !== date) return false;
-      if (state === "active" && !slot.latest?.active) return false;
-      if (state === "ended" && (!slot.latest || slot.latest.active)) return false;
-      if (state === "unopened" && slot.latest) return false;
-      if (state === "issues" && !slot.counts.rejected && !slot.counts.retryPending) return false;
-      return true;
-    });
+    return classFilter ? allSlots.filter(slot => slot.classId === classFilter) : allSlots;
   }
 
-  function renderKpis(slots) {
-    const totals = slots.reduce((sum, slot) => {
-      sum.expected += slot.details.length;
-      sum.present += slot.counts.present;
-      sum.excused += slot.counts.excused;
-      sum.retryPending += slot.counts.retryPending;
-      sum.rejected += slot.counts.rejected;
-      sum.noRecord += slot.counts.noRecord;
-      return sum;
-    }, { expected: 0, present: 0, excused: 0, retryPending: 0, rejected: 0, noRecord: 0 });
-    const metrics = [
-      ["Slot trong bộ lọc", String(slots.length), "Lớp × ngày × buổi"],
-      ["Có mặt", String(totals.present), `Tỷ lệ ${percent(totals.present + totals.excused, totals.expected)}`],
-      ["Ngoại lệ đã duyệt", String(totals.excused), "Được admin xác nhận"],
-      ["Chờ điểm danh lại", String(totals.retryPending), "Đã cấp lượt quét mới"],
-      ["Bị từ chối", String(totals.rejected), "Không qua điều kiện GPS"],
-      ["Chưa có bản ghi", String(totals.noRecord), "Theo các slot đang lọc"]
-    ];
-    $("attendanceReportKpis").replaceChildren(...metrics.map(([label, value, hint]) => {
-      const card = el("article", "attendance-report-kpi");
-      card.append(el("span", null, label), el("strong", null, value), el("small", null, hint));
-      return card;
+  // Lọc lớp trên lịch: Tất cả + từng lớp (giảng viên một lớp thì không cần nút lọc)
+  function renderClassFilter() {
+    const options = [["", "Tất cả lớp"], ...allowed.map(([id, cls]) => [id, cls.short])];
+    const seg = $("attendanceReportClassFilter");
+    seg.hidden = allowed.length < 2;
+    seg.replaceChildren(...options.map(([id, text]) => {
+      const b = el("button", "seg-btn", text);
+      b.type = "button";
+      b.setAttribute("aria-pressed", String(id === classFilter));
+      b.addEventListener("click", () => { classFilter = id; render(); });
+      return b;
     }));
   }
 
@@ -149,45 +123,104 @@ export function startAttendanceReport(classIds = null) {
     return slot.latest.active ? ["Đang mở", "active"] : ["Đã kết thúc", "ended"];
   }
 
-  function renderSummary(slots, allSlotCount) {
-    $("attendanceReportMeta").textContent = `${slots.length} / ${allSlotCount} slot · ${students.length} sinh viên trong danh sách · ${sessions.length} lần mở phiên`;
-    $("attendanceReportSlotCount").textContent = `${slots.length} slot`;
-    const body = $("attendanceReportSlots");
-    body.replaceChildren(...slots.map(slot => {
-      const tr = document.createElement("tr");
-      if (slot.key === selectedSlotKey) tr.classList.add("attendance-report-selected");
-      const day = el("td", "attendance-report-day");
-      day.append(el("strong", null, `${dayLabel(slot.scheduled.date)} · ${dateLabel(slot.scheduled.date)}`));
-      day.append(el("small", null, `Buổi ${slot.sessionIndex + 1} · ${slot.scheduled.topic}`));
-      tr.append(day);
-      tr.append(el("td", null, slot.cls.name));
-      tr.append(el("td", null, `${slot.scheduled.from}–${slot.scheduled.to} · ${slot.scheduled.room}`));
-      const [sessionLabel, sessionKind] = slotSessionLabel(slot);
-      const state = el("td");
-      state.append(el("span", `attendance-report-badge attendance-report-badge-${sessionKind}`, sessionLabel));
-      tr.append(state);
-      [String(slot.runs.length), String(slot.details.length), String(slot.counts.present), String(slot.counts.excused), String(slot.counts.retryPending), String(slot.counts.rejected), String(slot.counts.noRecord), percent(slot.counts.present + slot.counts.excused, slot.details.length)].forEach((value, index) => {
-        tr.append(el("td", index === 0 || index === 1 ? "mono" : "attendance-report-number", value));
+  // Tổng hợp dạng lịch: mỗi ngày một cột, trong ngày chia Sáng/Chiều, mỗi buổi của từng lớp là một thẻ
+  function slotCard(slot) {
+    const { present, excused, retryPending, rejected } = slot.counts;
+    const total = slot.details.length;
+    const card = el("button", "att-cal-slot");
+    card.type = "button";
+    if (slot.key === selectedSlotKey) card.classList.add("is-selected");
+    const [sessionLabel, sessionKind] = slotSessionLabel(slot);
+    card.dataset.state = sessionKind;
+    const head = el("span", "att-cal-head");
+    head.append(el("strong", null, slot.cls.short));
+    if (slot.latest) head.append(el("span", `attendance-report-badge attendance-report-badge-${sessionKind}`, sessionLabel));
+    card.append(head, el("span", "att-cal-time", `${slot.scheduled.from}–${slot.scheduled.to} · ${slot.scheduled.room}`),
+      el("span", "att-cal-topic", `Buổi ${slot.sessionIndex + 1} · ${slot.scheduled.topic}`));
+    if (slot.latest) {
+      const done = present + excused;
+      const bar = el("span", "att-cal-bar");
+      const fill = el("i");
+      fill.style.width = total ? `${Math.round(done / total * 100)}%` : "0";
+      bar.append(fill);
+      card.append(bar, el("span", "att-cal-count", `${done}/${total} có mặt · ${percent(done, total)}`));
+      const issues = el("span", "att-cal-issues");
+      if (retryPending) issues.append(el("span", "attendance-report-badge attendance-report-badge-retry", `${retryPending} chờ quét lại`));
+      if (rejected) issues.append(el("span", "attendance-report-badge attendance-report-badge-rejected", `${rejected} bị từ chối`));
+      if (issues.childElementCount) card.append(issues);
+    } else card.append(el("span", "att-cal-count muted", `Sĩ số ${total}`));
+    card.setAttribute("aria-label", `${slot.cls.name}, buổi ${slot.sessionIndex + 1}, ${dateLabel(slot.scheduled.date)}, ${sessionLabel}. Xem chi tiết`);
+    card.addEventListener("click", () => { selectedSlotKey = slot.key; render(); showTab("detail"); });
+    return card;
+  }
+
+  const classOrder = Object.keys(CLASSES);
+  function renderSummary(slots) {
+    $("attendanceReportTabSlotsN").textContent = String(slots.length);
+    const days = new Map();
+    for (const slot of [...slots].sort((x, y) => `${x.scheduled.date}${x.scheduled.from}`.localeCompare(`${y.scheduled.date}${y.scheduled.from}`) || classOrder.indexOf(x.classId) - classOrder.indexOf(y.classId))) {
+      if (!days.has(slot.scheduled.date)) days.set(slot.scheduled.date, []);
+      days.get(slot.scheduled.date).push(slot);
+    }
+    $("attendanceReportSlots").replaceChildren(...[...days].map(([date, list]) => {
+      const col = el("section", "att-cal-day");
+      const head = el("header", "att-cal-date");
+      head.append(el("span", null, dayLabel(date)), el("strong", null, dateLabel(date)));
+      col.append(head);
+      [["Sáng", list.filter(s => shiftOf(s) === "Sáng")], ["Chiều", list.filter(s => shiftOf(s) === "Chiều")]].forEach(([shift, items]) => {
+        if (!items.length) return;
+        col.append(el("p", "att-cal-shift", shift), ...items.map(slotCard));
       });
-      const action = el("td", "attendance-report-action");
-      const button = el("button", "btn btn-ghost btn-sm", "Chi tiết");
-      button.type = "button";
-      button.addEventListener("click", () => { selectedSlotKey = slot.key; render(); });
-      action.append(button);
-      tr.append(action);
-      return tr;
+      return col;
     }));
     $("attendanceReportEmpty").hidden = slots.length > 0;
+  }
+
+  const shiftOf = slot => slot.scheduled.from < "12:00" ? "Sáng" : "Chiều";
+  // Chọn buổi xem chi tiết theo Lớp → Ngày → Sáng/Chiều; đổi lớp hoặc ngày thì giữ ca nếu ca đó có, không thì lấy ca đầu
+  function renderPicker(slots, slot) {
+    const pick = (classId, date, shift) => {
+      const pool = slots.filter(s => s.classId === classId);
+      const sameDay = pool.filter(s => s.scheduled.date === date);
+      const next = sameDay.find(s => shiftOf(s) === shift) || sameDay[0] || pool[0];
+      if (next) { selectedSlotKey = next.key; render(); }
+    };
+    const row = (label, options, current, onPick) => {
+      const wrap = el("div", "att-pick-row");
+      wrap.append(el("span", "att-pick-k", label));
+      const seg = el("div", "seg");
+      seg.setAttribute("role", "group");
+      seg.setAttribute("aria-label", label);
+      for (const [value, text] of options) {
+        const b = el("button", "seg-btn", text);
+        b.type = "button";
+        b.setAttribute("aria-pressed", String(value === current));
+        b.addEventListener("click", () => onPick(value));
+        seg.append(b);
+      }
+      wrap.append(seg);
+      return wrap;
+    };
+    if (!slot) { $("attendanceReportPick").replaceChildren(); return; }
+    const classIds = classOrder.filter(id => slots.some(s => s.classId === id));
+    const daySlots = slots.filter(s => s.classId === slot.classId);
+    const dates = [...new Set(daySlots.map(s => s.scheduled.date))].sort();
+    const shifts = daySlots.filter(s => s.scheduled.date === slot.scheduled.date).map(shiftOf);
+    $("attendanceReportPick").replaceChildren(
+      row("Lớp", classIds.map(id => [id, CLASSES[id].short]), slot.classId, id => pick(id, slot.scheduled.date, shiftOf(slot))),
+      row("Ngày", dates.map(d => [d, `${dayLabel(d)} · ${dateLabel(d)}`]), slot.scheduled.date, d => pick(slot.classId, d, shiftOf(slot))),
+      row("Buổi", [...new Set(shifts)].map(x => [x, x]), shiftOf(slot), x => pick(slot.classId, slot.scheduled.date, x))
+    );
   }
 
   function renderDetails(slot) {
     const body = $("attendanceReportStudents");
     if (!slot) {
       $("attendanceReportDetailTitle").textContent = "Chi tiết sinh viên";
-      $("attendanceReportDetailMeta").textContent = "Chọn một slot ở bảng tổng hợp để xem danh sách.";
+      $("attendanceReportDetailMeta").textContent = "";
       body.replaceChildren();
       $("attendanceReportStudentEmpty").hidden = false;
-      $("attendanceReportStudentEmpty").textContent = "Chưa có slot phù hợp bộ lọc.";
+      $("attendanceReportStudentEmpty").textContent = "Chưa có buổi phù hợp bộ lọc.";
       return;
     }
     $("attendanceReportDetailTitle").textContent = `${slot.cls.name} · Buổi ${slot.sessionIndex + 1}`;
@@ -212,16 +245,19 @@ export function startAttendanceReport(classIds = null) {
       return tr;
     }));
     $("attendanceReportStudentEmpty").hidden = details.length > 0;
-    $("attendanceReportStudentEmpty").textContent = slot.details.length ? "Không có sinh viên khớp tìm kiếm." : "Slot này chưa có sinh viên trong lớp.";
+    $("attendanceReportStudentEmpty").textContent = slot.details.length ? "Không có sinh viên khớp tìm kiếm." : "Buổi này chưa có sinh viên trong lớp.";
   }
 
   function render() {
     const allSlots = buildSlots();
     const slots = visibleSlots(allSlots);
-    if (!slots.some(slot => slot.key === selectedSlotKey)) selectedSlotKey = slots[0]?.key || "";
-    renderKpis(slots);
-    renderSummary(slots, allSlots.length);
-    renderDetails(slots.find(slot => slot.key === selectedSlotKey) || null);
+    if (!allSlots.some(slot => slot.key === selectedSlotKey)) selectedSlotKey = allSlots[0]?.key || "";
+    renderClassFilter();
+    renderSummary(slots);
+    // Tab chi tiết có bộ chọn Lớp/Ngày/Buổi riêng, không phụ thuộc nút lọc của lịch
+    const selected = allSlots.find(slot => slot.key === selectedSlotKey) || null;
+    renderPicker(allSlots, selected);
+    renderDetails(selected);
   }
 
   function exportReport() {
@@ -288,9 +324,7 @@ export function startAttendanceReport(classIds = null) {
         run.endedBy || ""
       ]);
     const filters = [
-      ["Lớp", $("attendanceReportClass").selectedOptions[0]?.text || "Tất cả lớp"],
-      ["Ngày", $("attendanceReportDate").selectedOptions[0]?.text || "Tất cả ngày"],
-      ["Trạng thái slot", $("attendanceReportState").selectedOptions[0]?.text || "Tất cả trạng thái"],
+      ["Lớp", classFilter ? CLASSES[classFilter].name : "Tất cả lớp"],
       ["Xuất lúc", new Date().toLocaleString("vi-VN")]
     ];
     const summaryColumns = ["Ngày", "Thứ", "Lớp", "Buổi", "Thời gian", "Phòng", "Chủ đề", "Trạng thái phiên", "Số lần mở", "Session ID gần nhất", "Sĩ số", "Có mặt", "Ngoại lệ", "Chờ điểm danh lại", "Bị từ chối", "Chưa có bản ghi", "Tỷ lệ có mặt"];
@@ -306,10 +340,21 @@ export function startAttendanceReport(classIds = null) {
     ]);
   }
 
-  $("attendanceReportClass").addEventListener("change", render, { signal: listeners.signal });
-  $("attendanceReportDate").addEventListener("change", render, { signal: listeners.signal });
-  $("attendanceReportState").addEventListener("change", render, { signal: listeners.signal });
-  $("attendanceReportStudentSearch").addEventListener("input", () => renderDetails(visibleSlots(buildSlots()).find(slot => slot.key === selectedSlotKey) || null), { signal: listeners.signal });
+  // Tab: chỉ hiện một bảng mỗi lúc
+  function showTab(tab) {
+    document.querySelectorAll("[data-report-tab]").forEach(button => {
+      const on = button.dataset.reportTab === tab;
+      button.setAttribute("aria-selected", String(on));
+      button.setAttribute("aria-pressed", String(on));
+    });
+    $("attendanceReportSlotsCard").hidden = tab !== "slots";
+    $("attendanceReportDetailCard").hidden = tab !== "detail";
+  }
+  document.querySelectorAll("[data-report-tab]").forEach(button =>
+    button.addEventListener("click", () => showTab(button.dataset.reportTab), { signal: listeners.signal }));
+  showTab("slots");
+
+  $("attendanceReportStudentSearch").addEventListener("input", () => renderDetails(buildSlots().find(slot => slot.key === selectedSlotKey) || null), { signal: listeners.signal });
   $("attendanceReportExport").addEventListener("click", exportReport, { signal: listeners.signal });
 
   // Admin đọc cả collection; giảng viên chỉ được truy vấn theo từng lớp mình (firestore.rules)

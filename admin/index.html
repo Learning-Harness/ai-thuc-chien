@@ -134,8 +134,47 @@
       <div id="classCards"></div>
     </div>
 
+    <!-- Giảng viên đăng nhập /admin chỉ thấy mục Điểm danh của các lớp được gán (firestore.rules: isTeacherOf) -->
+    <div class="panel-page" id="pGiangVien" data-title="Giảng viên" hidden>
+      <p class="muted" id="teacherSummary" data-meta></p>
+      <div class="tools" data-actions>
+        <button class="btn btn-primary" type="button" id="teacherAdd">Thêm giảng viên</button>
+      </div>
+      <p class="err" id="teacherErr" role="alert"></p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>#</th><th>Họ tên</th><th>Email</th><th>Lớp điểm danh</th><th><span class="sr-only">Thao tác</span></th></tr></thead>
+          <tbody id="teacherRows"></tbody>
+        </table>
+        <p class="empty muted" id="teacherEmpty" hidden>Chưa có giảng viên. Bấm "Thêm giảng viên" để gán người điểm danh cho từng lớp.</p>
+      </div>
+      <dialog class="modal modal-sm" id="teacherDialog" aria-labelledby="teacherFormTitle">
+        <form id="teacherForm" novalidate>
+          <div class="modal-head">
+            <h2 id="teacherFormTitle">Thêm giảng viên</h2>
+            <button class="btn btn-ghost btn-sm" type="button" data-close>Đóng</button>
+          </div>
+          <div class="form-grid">
+            <label class="fld span-2">Email Google <input name="email" type="email" autocomplete="off" spellcheck="false" maxlength="120"></label>
+            <label class="fld span-2">Họ tên <input name="name" autocomplete="off" maxlength="80"></label>
+            <fieldset class="fld span-2 teacher-classes"><legend>Lớp điểm danh</legend><div id="teacherClassChecks"></div></fieldset>
+          </div>
+          <p class="err" id="teacherFormErr" role="alert"></p>
+          <div class="modal-actions">
+            <button class="btn btn-ghost" type="button" data-close>Huỷ</button>
+            <button class="btn btn-primary" type="submit" id="teacherFormSave">Lưu</button>
+          </div>
+        </form>
+      </dialog>
+    </div>
+
     <div class="panel-page" id="pDiemDanh" data-title="Điểm danh" hidden>
-      <p class="muted" id="attendanceMeta" data-meta>Chọn lớp và buổi học để mở phiên. Mỗi lớp có thể có một phiên đang chạy; đổi lớp để xem QR tương ứng.</p>
+      <div class="seg attendance-tabs" role="tablist" aria-label="Điểm danh">
+        <button class="seg-btn" type="button" role="tab" id="attendanceTabRun" aria-controls="attendanceRunView" aria-selected="true" aria-pressed="true" data-attendance-tab="run">Mở phiên</button>
+        <button class="seg-btn" type="button" role="tab" id="attendanceTabReport" aria-controls="attendanceReportView" aria-selected="false" aria-pressed="false" data-attendance-tab="report">Báo cáo</button>
+        <button class="seg-btn" type="button" role="tab" id="attendanceTabConfig" aria-controls="attendanceConfigView" aria-selected="false" aria-pressed="false" data-attendance-tab="config" hidden>Cấu hình</button>
+      </div>
+      <div id="attendanceRunView" role="tabpanel" aria-labelledby="attendanceTabRun">
       <section class="attendance-card">
         <h2>Mở phiên điểm danh</h2>
         <div class="tools attendance-tools">
@@ -150,7 +189,6 @@
             <h3 id="attendanceLiveTitle"></h3>
             <p class="muted" id="attendanceLiveInfo"></p>
             <p class="mono" id="attendanceCountdown"></p>
-            <p class="muted">Mã QR đổi theo thời gian cấu hình; mã cũ hết hạn ngay khi thay.</p>
           </div>
           <button class="attendance-qr-trigger" id="attendanceQrOpen" type="button" aria-haspopup="dialog" aria-label="Phóng to mã QR điểm danh">
             <img id="attendanceQr" alt="Mã QR điểm danh đang hoạt động">
@@ -159,44 +197,20 @@
         </div>
       </section>
 
-      <dialog class="attendance-qr-dialog" id="attendanceQrDialog" aria-labelledby="attendanceQrDialogTitle">
+      <!-- Màn chiếu: chỉ mã QR và thời gian còn lại của phiên -->
+      <dialog class="attendance-qr-dialog" id="attendanceQrDialog" aria-label="Mã QR điểm danh">
         <div class="attendance-qr-shell">
-          <header class="attendance-qr-topbar">
-            <a class="brand" href="/">AI Thực Chiến <span>· ĐIỂM DANH</span></a>
-            <button class="attendance-qr-close" id="attendanceQrClose" type="button" aria-label="Đóng mã QR">×</button>
-          </header>
+          <button class="attendance-qr-close" id="attendanceQrClose" type="button" aria-label="Đóng mã QR">×</button>
           <main class="attendance-qr-content">
-            <div class="attendance-qr-live"><i></i> PHIÊN ĐANG HOẠT ĐỘNG</div>
-            <p class="attendance-qr-kicker" id="attendanceQrClass"></p>
-            <h2 id="attendanceQrDialogTitle"></h2>
-            <p class="attendance-qr-meta" id="attendanceQrInfo"></p>
             <div class="attendance-qr-code"><img id="attendanceQrFullscreen" alt="Mã QR điểm danh toàn màn hình"></div>
-            <p class="attendance-qr-countdown" id="attendanceQrCountdown"></p>
-            <p class="attendance-qr-hint">Sinh viên mở camera trên trang lịch học và quét mã này tại lớp.</p>
+            <p class="attendance-qr-countdown" id="attendanceQrCountdown" aria-live="off"></p>
           </main>
-          <footer class="attendance-qr-footer">Mã QR tự đổi theo thời gian cấu hình · Mã cũ hết hiệu lực ngay khi đổi</footer>
         </div>
       </dialog>
 
-      <section class="attendance-card" id="attendanceGeofence">
-        <h2>Phạm vi GPS của khuôn viên</h2>
-        <p class="muted">Bấm lên bản đồ để đặt tâm, hoặc kéo điểm tâm. Tọa độ thiết bị sinh viên không được lưu.</p>
-        <p class="err" id="mapErr" role="alert"></p>
-        <div id="geofenceMap" class="geofence-map" aria-label="Bản đồ cấu hình khu vực GPS"></div>
-        <div class="form-grid geofence-fields">
-          <label class="fld">Bán kính khuôn viên (m)<input id="geofenceRadius" type="number" min="1" max="50000" step="1" inputmode="numeric"></label>
-          <label class="fld">Sai số GPS tối đa (m)<input id="geofenceAccuracy" type="number" min="1" max="1000" step="1" inputmode="numeric"></label>
-          <label class="fld">Thời gian đổi mã QR (giây)<input id="attendanceQrRotationSeconds" type="number" min="10" max="600" step="1" value="60" inputmode="numeric"></label>
-        </div>
-        <div class="actions">
-          <button class="btn btn-ghost" id="geofenceLocate" type="button">Đặt tâm tại vị trí thiết bị</button>
-          <button class="btn btn-primary" id="geofenceSave" type="button">Lưu cấu hình</button>
-        </div>
-      </section>
-
       <section class="attendance-card">
         <h2>Bản ghi của buổi đang chọn</h2>
-        <p class="muted" id="attendanceRecordsMeta">Chọn buổi học đã có phiên để xem bản ghi.</p>
+        <p class="muted" id="attendanceRecordsMeta"></p>
         <div class="table-wrap">
           <table>
             <thead><tr><th>Sinh viên</th><th>Email</th><th>Kết quả</th><th>Sai số GPS</th><th>Ghi nhận lúc</th><th></th></tr></thead>
@@ -204,6 +218,7 @@
           </table>
         </div>
       </section>
+      </div>
 
       <dialog class="modal modal-sm attendance-reason-dialog" id="attendanceReasonDialog" aria-labelledby="attendanceReasonTitle" aria-describedby="attendanceReasonDescription">
         <form id="attendanceReasonForm" novalidate>
@@ -222,53 +237,30 @@
           </div>
         </form>
       </dialog>
-    </div>
 
-    <div class="panel-page" id="pBaoCaoDiemDanh" data-title="Báo cáo điểm danh" hidden>
-      <p class="muted" id="attendanceReportMeta" data-meta>Đang tải dữ liệu điểm danh…</p>
-      <div class="tools" data-actions>
-        <button class="btn btn-primary" id="attendanceReportExport" type="button">Xuất báo cáo Excel (.xlsx)</button>
+      <div id="attendanceReportView" role="tabpanel" aria-labelledby="attendanceTabReport" hidden>
+      <p class="err" id="attendanceReportErr" role="alert"></p>
+
+      <!-- Hai bảng tách thành tab để trang không quá dài; bấm "Chi tiết" ở một buổi sẽ chuyển sang tab chi tiết -->
+      <div class="attendance-report-bar">
+        <div class="seg attendance-report-tabs" role="tablist" aria-label="Bảng báo cáo">
+          <button class="seg-btn" type="button" role="tab" id="attendanceReportTabSlots" aria-controls="attendanceReportSlotsCard" aria-selected="true" aria-pressed="true" data-report-tab="slots">Tổng hợp theo buổi <span class="seg-n" id="attendanceReportTabSlotsN">0</span></button>
+          <button class="seg-btn" type="button" role="tab" id="attendanceReportTabDetail" aria-controls="attendanceReportDetailCard" aria-selected="false" aria-pressed="false" data-report-tab="detail">Chi tiết sinh viên</button>
+        </div>
+        <button class="btn btn-ghost btn-sm" id="attendanceReportExport" type="button">Xuất Excel</button>
       </div>
-      <section class="attendance-card attendance-report-card">
-        <div class="attendance-report-toolbar">
-          <label class="fld">Lớp
-            <select id="attendanceReportClass" aria-label="Lọc báo cáo theo lớp"><option value="">Tất cả lớp</option></select>
-          </label>
-          <label class="fld">Ngày học
-            <select id="attendanceReportDate" aria-label="Lọc báo cáo theo ngày"><option value="">Tất cả ngày</option></select>
-          </label>
-          <label class="fld">Trạng thái slot
-            <select id="attendanceReportState" aria-label="Lọc theo trạng thái slot">
-              <option value="">Tất cả trạng thái</option>
-              <option value="active">Đang mở</option>
-              <option value="ended">Đã kết thúc</option>
-              <option value="unopened">Chưa mở phiên</option>
-              <option value="issues">Có lượt bị từ chối / chờ quét</option>
-            </select>
-          </label>
-        </div>
-        <div class="attendance-report-kpis" id="attendanceReportKpis" aria-live="polite"></div>
-        <p class="err" id="attendanceReportErr" role="alert"></p>
+
+      <section class="attendance-card attendance-report-card" id="attendanceReportSlotsCard" role="tabpanel" aria-labelledby="attendanceReportTabSlots">
+        <div class="seg att-class-filter" id="attendanceReportClassFilter" role="group" aria-label="Lọc theo lớp"></div>
+        <div class="att-cal" id="attendanceReportSlots" aria-live="polite"></div>
+        <p class="empty muted" id="attendanceReportEmpty" hidden>Không có buổi phù hợp bộ lọc.</p>
       </section>
 
-      <section class="attendance-card attendance-report-card">
+      <section class="attendance-card attendance-report-card" id="attendanceReportDetailCard" role="tabpanel" aria-labelledby="attendanceReportTabDetail" hidden>
+        <div class="att-pick" id="attendanceReportPick"></div>
         <div class="attendance-report-heading">
-          <div><h2>Tổng hợp theo ngày và slot</h2><p class="muted">Mỗi dòng là một buổi trong lịch; nếu buổi được mở nhiều lần, số liệu gộp mọi lần mở (mỗi sinh viên lấy kết quả tốt nhất).</p></div>
-          <span class="attendance-report-count" id="attendanceReportSlotCount"></span>
-        </div>
-        <div class="table-wrap attendance-report-table-wrap">
-          <table class="attendance-report-table">
-            <thead><tr><th>Ngày / buổi</th><th>Lớp</th><th>Thời gian / phòng</th><th>Trạng thái phiên</th><th>Lượt mở</th><th>Sĩ số</th><th>Có mặt</th><th>Ngoại lệ</th><th>Chờ quét lại</th><th>Bị từ chối</th><th>Chưa có bản ghi</th><th>Tỷ lệ</th><th></th></tr></thead>
-            <tbody id="attendanceReportSlots"></tbody>
-          </table>
-          <p class="empty muted" id="attendanceReportEmpty" hidden>Không có slot phù hợp bộ lọc.</p>
-        </div>
-      </section>
-
-      <section class="attendance-card attendance-report-card">
-        <div class="attendance-report-heading">
-          <div><h2 id="attendanceReportDetailTitle">Chi tiết sinh viên</h2><p class="muted" id="attendanceReportDetailMeta">Chọn một slot ở bảng tổng hợp để xem danh sách.</p></div>
-          <input class="attendance-report-search" id="attendanceReportStudentSearch" type="search" placeholder="Tìm tên, email, MSSV…" aria-label="Tìm sinh viên trong slot">
+          <div><h2 id="attendanceReportDetailTitle">Chi tiết sinh viên</h2><p class="muted" id="attendanceReportDetailMeta"></p></div>
+          <input class="attendance-report-search" id="attendanceReportStudentSearch" type="search" placeholder="Tìm tên, email, MSSV…" aria-label="Tìm sinh viên trong buổi">
         </div>
         <div class="table-wrap attendance-report-table-wrap">
           <table class="attendance-report-detail-table">
@@ -278,6 +270,24 @@
           <p class="empty muted" id="attendanceReportStudentEmpty" hidden>Không có sinh viên khớp tìm kiếm.</p>
         </div>
       </section>
+      </div>
+
+      <div id="attendanceConfigView" role="tabpanel" aria-labelledby="attendanceTabConfig" hidden>
+      <section class="attendance-card" id="attendanceGeofence">
+        <h2>Phạm vi GPS của khuôn viên</h2>
+        <p class="err" id="mapErr" role="alert"></p>
+        <div id="geofenceMap" class="geofence-map" aria-label="Bản đồ cấu hình khu vực GPS"></div>
+        <div class="form-grid geofence-fields">
+          <label class="fld">Bán kính khuôn viên (m)<input id="geofenceRadius" type="number" min="1" max="50000" step="1" inputmode="numeric"></label>
+          <label class="fld">Sai số GPS tối đa (m)<input id="geofenceAccuracy" type="number" min="1" max="1000" step="1" inputmode="numeric"></label>
+          <label class="fld">Thời gian đổi mã QR (giây)<input id="attendanceQrRotationSeconds" type="number" min="10" max="600" step="1" value="60" inputmode="numeric"></label>
+        </div>
+        <div class="actions">
+          <button class="btn btn-ghost" id="geofenceLocate" type="button">Đặt tâm tại vị trí thiết bị</button>
+          <button class="btn btn-primary" id="geofenceSave" type="button">Lưu cấu hình</button>
+        </div>
+      </section>
+      </div>
     </div>
     </div>
   </section>

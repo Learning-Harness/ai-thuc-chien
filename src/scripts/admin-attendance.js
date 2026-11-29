@@ -1,8 +1,8 @@
 import mapboxgl from "mapbox-gl";
 import QRCode from "qrcode";
 import {
-  attendanceExpiry, createAttendanceSession, grantAttendanceRetry, readDocument, refreshCurrentUserToken, reviewAttendanceRecord, rotateAttendanceQr, saveAttendanceDocument, signOutUser,
-  watchAttendanceCurrent, watchAttendanceSessions, watchClassAttendanceRecords, watchClassAttendanceSessions, watchEachClass
+  attendanceExpiry, createAttendanceSession, createManualAttendance, grantAttendanceRetry, readDocument, refreshCurrentUserToken, reviewAttendanceRecord, rotateAttendanceQr, saveAttendanceDocument, signOutUser,
+  watchAttendanceCurrent, watchAttendanceSessions, watchClassAttendanceRecords, watchClassAttendanceSessions, watchClassStudents, watchEachClass
 } from "../lib/firebase.js";
 import { attendanceQrPayload, bestRecordByStudent, formatAttendanceTime } from "../lib/attendance.js";
 import { wireDialog } from "../components/dialog.js";
@@ -14,6 +14,9 @@ import "../styles/attendance.css";
 const $ = id => document.getElementById(id);
 const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_ACCESS_TOKEN;
 const DEFAULT_FPT_HCM_CENTER = { latitude: 10.84142, longitude: 106.81004 };
+// Phiên mở tối đa 15 phút rồi tự kết thúc (trang admin/giảng viên đang mở sẽ đóng phiên khi hết giờ)
+const SESSION_MINUTES = 15;
+const mmss = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 const el = (tag, cls, text) => { const node = document.createElement(tag); if (cls) node.className = cls; if (text != null) node.textContent = text; return node; };
 let reasonDialogReady = false;
 let reasonDialogResolve = null;
@@ -95,11 +98,13 @@ export function startAttendanceAdmin(user, classIds = null) {
   const isAdmin = !classIds;
   const allowedClasses = (classIds || Object.keys(CLASSES)).filter(id => CLASSES[id]);
   let current = null, currentByClass = new Map(), loadedCurrentClasses = new Set(), sessions = [], config = null, center = null;
-  let recordsClassId = "", classRecords = [];
+  let recordsClassId = "", classRecords = [], classStudents = [], stopStudents = null;
   let qrDataUrl = "", qrRenderVersion = 0;
   let activeQrRotationSeconds = 60, openQrAfterStart = false;
   let map = null, marker = null, currentWatchers = [], stopSessions = null, stopRecords = null;
   let timer = null, rotatingSessions = new Set(), watchedSessionIds = [], renderedSessionId = "";
+  let sessionPicked = false; // admin/giảng viên tự chọn buổi thì không tự đổi theo ngày nữa
+  const endingSessions = new Set();
   // Gỡ mọi listener khi đổi tài khoản, để lần mở sau (vd. admin rồi giảng viên trên cùng tab) không gắn trùng
   const listeners = new AbortController(), { signal } = listeners;
   const startedMs = session => session.startedAt?.toMillis?.() ?? new Date(session.startedAt || 0).getTime();
@@ -109,19 +114,35 @@ export function startAttendanceAdmin(user, classIds = null) {
   classSelect.replaceChildren(...allowedClasses.map(id => new Option(CLASSES[id].name, id)));
   fillSessions();
 
+  // Buổi tự chọn: phiên đang mở của lớp; nếu không có thì buổi đang diễn ra hoặc sắp tới gần nhất
+  // (giờ lịch học là giờ Việt Nam); qua hết lịch thì chọn buổi cuối
+  function targetSessionIndex(classId) {
+    const list = CLASSES[classId]?.sessions || [];
+    const live = currentByClass.get(classId);
+    if (live?.active === true && list[live.sessionIndex]) return live.sessionIndex;
+    const now = Date.now();
+    const next = list.findIndex(s => new Date(`${s.date}T${s.to}:00+07:00`).getTime() >= now);
+    return next === -1 ? list.length - 1 : next;
+  }
+
+  function selectTargetSession() {
+    const value = `${classSelect.value}:${targetSessionIndex(classSelect.value)}`;
+    if (sessionSelect.value !== value && [...sessionSelect.options].some(option => option.value === value)) sessionSelect.value = value;
+  }
+
   function fillSessions() {
     const cls = CLASSES[classSelect.value];
     sessionSelect.replaceChildren(...(cls?.sessions || []).map((session, i) => new Option(
       `${dateLabel(session.date)} · Buổi ${i + 1} · ${session.from}–${session.to} · ${session.topic}`,
       `${classSelect.value}:${i}`
     )));
+    selectTargetSession();
     renderHistory();
   }
 
   function fillSessionOptions() {
-    const old = sessionSelect.value;
+    sessionPicked = false;
     fillSessions();
-    if ([...sessionSelect.options].some(option => option.value === old)) sessionSelect.value = old;
   }
 
   function currentSelection() {
@@ -141,6 +162,7 @@ export function startAttendanceAdmin(user, classIds = null) {
         else currentByClass.delete(classId);
         if (classSelect.value === classId) {
           current = doc;
+          if (!sessionPicked) selectTargetSession();
           renderCurrent();
           renderHistory();
         }
@@ -230,7 +252,7 @@ export function startAttendanceAdmin(user, classIds = null) {
     const session = cls?.sessions?.[current.sessionIndex];
     activeQrRotationSeconds = Number(current.qrRotationSeconds) || Number(config?.qrRotationSeconds) || 60;
     $("attendanceLiveTitle").textContent = `${cls?.short || current.classId} · ${session?.topic || "Buổi học"}`;
-    $("attendanceLiveInfo").textContent = `${session ? dateLabel(session.date) + " · " + session.from + "–" + session.to + " · " + session.room : ""} · QR đang hoạt động`;
+    $("attendanceLiveInfo").textContent = session ? `${dateLabel(session.date)} · ${session.from}–${session.to} · ${session.room}` : "";
     if (current.currentToken) renderQr(current.sessionId, current.currentToken);
     ensureRotationTimer();
     tick();
@@ -258,29 +280,24 @@ export function startAttendanceAdmin(user, classIds = null) {
 
   function openFullscreenQr() {
     if (!current?.active || !qrDataUrl) return;
-    const cls = CLASSES[current.classId];
-    const session = cls?.sessions?.[current.sessionIndex];
-    $("attendanceQrClass").textContent = cls?.name || current.classId;
-    $("attendanceQrDialogTitle").textContent = session?.topic || "Buổi học";
-    $("attendanceQrInfo").textContent = session ? `${dateLabel(session.date)} · ${session.from}–${session.to} · ${session.room}` : "";
     $("attendanceQrFullscreen").src = qrDataUrl;
-    $("attendanceQrCountdown").textContent = $("attendanceCountdown").textContent;
+    $("attendanceQrCountdown").textContent = mmss(sessionRemainingMs(current));
     $("attendanceQrDialog").showModal();
   }
+
+  const sessionRemainingMs = session => startedMs(session) + SESSION_MINUTES * 60_000 - Date.now();
 
   function tick() {
     for (const session of currentByClass.values()) {
       if (!session?.active) continue;
+      if (sessionRemainingMs(session) <= 0) { endSessionDoc(session); continue; }
       const expiry = session.tokenExpiresAt?.toMillis?.() || 0;
       if (expiry - Date.now() <= 1500 && !rotatingSessions.has(session.sessionId)) rotateToken(session);
     }
     if (!current?.active) return;
-    const expiry = current.tokenExpiresAt?.toMillis?.() || 0;
-    const remaining = expiry - Date.now();
-    $("attendanceCountdown").textContent = remaining > 0
-      ? `Mã hiện tại hết hạn sau ${Math.ceil(remaining / 1000)} giây`
-      : "Đang làm mới mã điểm danh…";
-    $("attendanceQrCountdown").textContent = $("attendanceCountdown").textContent;
+    const left = mmss(sessionRemainingMs(current));
+    $("attendanceCountdown").textContent = `Còn ${left}`;
+    $("attendanceQrCountdown").textContent = left;
   }
 
   async function rotateToken(session) {
@@ -355,18 +372,26 @@ export function startAttendanceAdmin(user, classIds = null) {
     }
   }
 
-  async function endSession() {
+  function endSession() {
     if (!current?.active) return;
     $("attendanceEnd").disabled = true;
-    const endedAt = new Date();
+    endSessionDoc(current);
+  }
+
+  // Dùng cho nút Kết thúc và khi phiên hết 15 phút; mỗi phiên chỉ gửi một lần
+  async function endSessionDoc(session) {
+    if (endingSessions.has(session.sessionId)) return;
+    endingSessions.add(session.sessionId);
+    const endedAt = new Date(), endedBy = String(user?.email || "").toLowerCase();
     try {
       await Promise.all([
-        saveAttendanceDocument(attendanceCurrentPath(current), { active: false, currentToken: "", endedAt, endedBy: String(user?.email || "").toLowerCase() }),
-        saveAttendanceDocument(`attendanceSessions/${current.sessionId}`, { active: false, endedAt, endedBy: String(user?.email || "").toLowerCase() })
+        saveAttendanceDocument(attendanceCurrentPath(session), { active: false, currentToken: "", endedAt, endedBy }),
+        saveAttendanceDocument(`attendanceSessions/${session.sessionId}`, { active: false, endedAt, endedBy })
       ]);
     } catch (e) {
+      endingSessions.delete(session.sessionId);
       err.textContent = `Không kết thúc được phiên: ${e.code || e.message}`;
-      $("attendanceEnd").disabled = false;
+      if (session === current) $("attendanceEnd").disabled = false;
     }
   }
 
@@ -403,8 +428,12 @@ export function startAttendanceAdmin(user, classIds = null) {
     // Một listener cho bản ghi của cả lớp đang chọn (giảng viên chỉ được truy vấn theo lớp), lọc theo buổi ở renderRecords
     if (classId && classId !== recordsClassId) {
       stopRecords?.();
+      stopStudents?.();
       recordsClassId = classId;
       classRecords = [];
+      classStudents = [];
+      // Danh sách lớp để thấy cả sinh viên chưa quét và điểm danh tay cho họ
+      stopStudents = watchClassStudents(classId, rows => { classStudents = rows; renderRecords(); }, e => { $("attendanceErr").textContent = `Không tải được danh sách lớp: ${e.code || e.message}`; });
       stopRecords = watchClassAttendanceRecords(classId, rows => { classRecords = rows; renderRecords(); }, e => { $("attendanceErr").textContent = `Không tải được bản ghi: ${e.code || e.message}`; });
     }
     renderRecords();
@@ -422,7 +451,7 @@ export function startAttendanceAdmin(user, classIds = null) {
         : record.status === "present" ? "Có mặt" : record.status === "excused" ? "Ngoại lệ đã duyệt" : "Bị từ chối";
       [record.studentName || "—", record.studentEmail || "—"].forEach(value => tr.append(el("td", null, value)));
       const result = el("td");
-      result.append(el("span", null, `${outcome} · ${record.gpsResult || "—"}`));
+      result.append(el("span", null, `${outcome} · ${record.gpsResult === "manual" ? "Điểm danh tay" : record.gpsResult || "—"}`));
       if (record.reviewReason) result.append(el("small", "attendance-review-note", record.reviewReason));
       if (record.retryHistory?.length) {
         const details = document.createElement("details");
@@ -460,9 +489,61 @@ export function startAttendanceAdmin(user, classIds = null) {
       tr.append(action);
       return tr;
     }));
-    if (!records.length) {
-      const tr = document.createElement("tr"), td = el("td", "muted", "Chưa có bản ghi cho phiên này.");
+    const recorded = new Set(shown.map(record => String(record.studentEmail || "").toLowerCase()));
+    const missing = classStudents
+      .filter(student => !recorded.has(String(student.email || student.id).toLowerCase()))
+      .sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "vi"));
+    const target = manualTargetSession();
+    tbody.append(...missing.map(student => {
+      const tr = document.createElement("tr");
+      tr.className = "attendance-row-missing";
+      [student.name || "—", student.email || student.id].forEach(value => tr.append(el("td", null, value)));
+      tr.append(el("td", "muted", target ? "Chưa điểm danh" : "Chưa mở phiên"), el("td", null, "—"), el("td", null, "—"));
+      const action = el("td");
+      const button = el("button", "btn btn-ghost btn-sm", "Điểm danh tay");
+      button.type = "button";
+      button.disabled = !target;
+      if (!target) button.title = "Mở phiên buổi này ít nhất một lần để điểm danh tay";
+      button.addEventListener("click", () => markManual(student, button));
+      action.append(button);
+      tr.append(action);
+      return tr;
+    }));
+    if (!shown.length && !missing.length) {
+      const tr = document.createElement("tr"), td = el("td", "muted", "Lớp chưa có sinh viên.");
       td.colSpan = 6; tr.append(td); tbody.append(tr);
+    }
+  }
+
+  // Phiên để gắn bản ghi điểm danh tay: phiên đang mở của buổi này, không thì lần mở gần nhất
+  function manualTargetSession() {
+    const { classId, sessionIndex } = currentSelection();
+    if (current?.active && current.classId === classId && current.sessionIndex === sessionIndex) return current;
+    return sessions.find(item => item.classId === classId && item.sessionIndex === sessionIndex) || null;
+  }
+
+  async function markManual(student, button) {
+    const target = manualTargetSession();
+    if (!target) return;
+    const email = String(student.email || student.id).toLowerCase();
+    const reason = await requestAttendanceReason({
+      title: "Điểm danh tay",
+      description: `Ghi ${student.name || email} là có mặt (không quét QR). Nhập lý do, ví dụ: quên điện thoại, máy không lấy được GPS.`,
+      confirmLabel: "Ghi có mặt"
+    });
+    if (reason == null) return;
+    button.disabled = true;
+    try {
+      await createManualAttendance(`${target.sessionId}_${email}`, {
+        sessionId: target.sessionId, classId: target.classId, studentEmail: email,
+        studentName: String(student.name || "").slice(0, 120),
+        status: "present", gpsResult: "manual", accuracyMeters: null, attemptCount: 1, retryAllowed: false,
+        reviewReason: reason, reviewedBy: String(user?.email || "").toLowerCase()
+      });
+      err.textContent = `Đã điểm danh tay cho ${student.name || email}.`;
+    } catch (e) {
+      button.disabled = false;
+      err.textContent = `Không điểm danh tay được: ${e.code || e.message}`;
     }
   }
 
@@ -539,7 +620,7 @@ export function startAttendanceAdmin(user, classIds = null) {
     renderCurrent();
     renderHistory();
   }, { signal });
-  sessionSelect.addEventListener("change", renderHistory, { signal });
+  sessionSelect.addEventListener("change", () => { sessionPicked = true; renderHistory(); }, { signal });
   $("attendanceStart").addEventListener("click", startSession, { signal });
   $("attendanceEnd").addEventListener("click", endSession, { signal });
   $("attendanceQrOpen").addEventListener("click", openFullscreenQr, { signal });
@@ -547,6 +628,8 @@ export function startAttendanceAdmin(user, classIds = null) {
   $("attendanceQrDialog").addEventListener("click", event => { if (event.target === $("attendanceQrDialog")) $("attendanceQrDialog").close(); }, { signal });
   $("geofenceRadius").addEventListener("input", updateCircle, { signal });
   $("geofenceSave").addEventListener("click", saveGeofence, { signal });
+  // Bản đồ tạo khi tab Cấu hình đang ẩn: vẽ lại kích thước khi mở tab
+  $("attendanceTabConfig").addEventListener("click", () => requestAnimationFrame(() => map?.resize()), { signal });
   $("geofenceLocate").addEventListener("click", () => {
     if (!navigator.geolocation) { mapErr.textContent = "Thiết bị admin không hỗ trợ định vị."; return; }
     navigator.geolocation.getCurrentPosition(pos => setCenter({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }), e => { mapErr.textContent = `Không lấy được vị trí thiết bị: ${e.message}`; }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
@@ -563,7 +646,7 @@ export function startAttendanceAdmin(user, classIds = null) {
   return () => {
     listeners.abort();
     if (timer) clearInterval(timer);
-    currentWatchers.forEach(stop => stop()); stopSessions?.(); stopRecords?.();
+    currentWatchers.forEach(stop => stop()); stopSessions?.(); stopRecords?.(); stopStudents?.();
     map?.remove();
   };
 }
