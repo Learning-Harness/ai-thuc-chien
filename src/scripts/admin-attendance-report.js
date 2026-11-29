@@ -120,6 +120,7 @@ export function startAttendanceReport(classIds = null) {
 
   function slotSessionLabel(slot) {
     if (!slot.latest) return ["Chưa mở", "unopened"];
+    if (slot.runs.every(run => run.manual)) return ["Điểm danh tay", "ended"];
     return slot.latest.active ? ["Đang mở", "active"] : ["Đã kết thúc", "ended"];
   }
 

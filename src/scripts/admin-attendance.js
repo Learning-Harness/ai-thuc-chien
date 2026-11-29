@@ -418,10 +418,11 @@ export function startAttendanceAdmin(user, classIds = null) {
     const { classId, sessionIndex } = currentSelection();
     const sessionKey = `${classId}:${sessionIndex}`;
     const matching = sessions.filter(item => item.classId === classId && item.sessionIndex === sessionIndex);
-    const latest = matching[0];
+    const opened = matching.filter(item => !item.manual);
+    const latest = opened[0];
     $("attendanceRecordsMeta").textContent = latest
-      ? `Phiên mở gần nhất: ${formatAttendanceTime(latest.startedAt)} · ${matching.length} lần mở${matching.length > 1 ? " · bảng gộp kết quả của mọi lần mở" : ""}`
-      : "Buổi này chưa có phiên điểm danh.";
+      ? `Phiên mở gần nhất: ${formatAttendanceTime(latest.startedAt)} · ${opened.length} lần mở${opened.length > 1 ? " · bảng gộp kết quả của mọi lần mở" : ""}`
+      : "Buổi này chưa mở phiên QR. Vẫn điểm danh tay được.";
     // Theo dõi bản ghi của mọi lần mở buổi này (phiên đang chạy có thể chưa kịp vào danh sách sessions)
     const liveHere = current?.active && current.classId === classId && current.sessionIndex === sessionIndex;
     watchedSessionIds = [...new Set([liveHere ? current.sessionId : "", ...matching.map(item => item.sessionId)].filter(Boolean))];
@@ -498,12 +499,11 @@ export function startAttendanceAdmin(user, classIds = null) {
       const tr = document.createElement("tr");
       tr.className = "attendance-row-missing";
       [student.name || "—", student.email || student.id].forEach(value => tr.append(el("td", null, value)));
-      tr.append(el("td", "muted", target ? "Chưa điểm danh" : "Chưa mở phiên"), el("td", null, "—"), el("td", null, "—"));
+      tr.append(el("td", "muted", "Chưa điểm danh"), el("td", null, "—"), el("td", null, "—"));
       const action = el("td");
       const button = el("button", "btn btn-ghost btn-sm", "Điểm danh tay");
       button.type = "button";
       button.disabled = !target;
-      if (!target) button.title = "Mở phiên buổi này ít nhất một lần để điểm danh tay";
       button.addEventListener("click", () => markManual(student, button));
       action.append(button);
       tr.append(action);
@@ -515,11 +515,14 @@ export function startAttendanceAdmin(user, classIds = null) {
     }
   }
 
-  // Phiên để gắn bản ghi điểm danh tay: phiên đang mở của buổi này, không thì lần mở gần nhất
+  // Phiên để gắn bản ghi điểm danh tay: phiên đang mở của buổi này, không thì lần mở gần nhất.
+  // Buổi chưa từng mở thì dùng phiên "điểm danh tay" cố định của buổi (tạo khi ghi bản đầu tiên, không có QR).
   function manualTargetSession() {
-    const { classId, sessionIndex } = currentSelection();
+    const { classId, sessionIndex, session } = currentSelection();
+    if (!session) return null;
     if (current?.active && current.classId === classId && current.sessionIndex === sessionIndex) return current;
-    return sessions.find(item => item.classId === classId && item.sessionIndex === sessionIndex) || null;
+    return sessions.find(item => item.classId === classId && item.sessionIndex === sessionIndex)
+      || { sessionId: `manual-${classId}-${sessionIndex}`, classId, sessionIndex, session, needsCreate: true };
   }
 
   async function markManual(student, button) {
@@ -534,6 +537,14 @@ export function startAttendanceAdmin(user, classIds = null) {
     if (reason == null) return;
     button.disabled = true;
     try {
+      if (target.needsCreate) {
+        const { session } = target;
+        await saveAttendanceDocument(`attendanceSessions/${target.sessionId}`, {
+          sessionId: target.sessionId, classId: target.classId, sessionIndex: target.sessionIndex,
+          date: session.date, from: session.from, to: session.to, room: session.room, topic: session.topic,
+          active: false, manual: true, startedBy: String(user?.email || "").toLowerCase(), startedAt: new Date()
+        });
+      }
       await createManualAttendance(`${target.sessionId}_${email}`, {
         sessionId: target.sessionId, classId: target.classId, studentEmail: email,
         studentName: String(student.name || "").slice(0, 120),
