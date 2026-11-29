@@ -16,6 +16,9 @@ const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_ACCESS_TOKEN;
 const DEFAULT_FPT_HCM_CENTER = { latitude: 10.84142, longitude: 106.81004 };
 // Phiên mở tối đa 15 phút rồi tự kết thúc (trang admin/giảng viên đang mở sẽ đóng phiên khi hết giờ)
 const SESSION_MINUTES = 15;
+// Ngày hôm nay theo giờ Việt Nam (YYYY-MM-DD); buổi có ngày sau hôm nay chưa cho mở phiên hay điểm danh tay
+const todayVN = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
+const isFutureSession = session => !!session && session.date > todayVN();
 const mmss = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 const el = (tag, cls, text) => { const node = document.createElement(tag); if (cls) node.className = cls; if (text != null) node.textContent = text; return node; };
 let reasonDialogReady = false;
@@ -232,7 +235,7 @@ export function startAttendanceAdmin(user, classIds = null) {
   function renderCurrent() {
     const live = current?.active === true;
     $("attendanceLive").hidden = !live;
-    $("attendanceStart").disabled = live || !sessionSelect.value || !loadedCurrentClasses.has(classSelect.value);
+    $("attendanceStart").disabled = live || !sessionSelect.value || !loadedCurrentClasses.has(classSelect.value) || isFutureSession(currentSelection().session);
     $("attendanceEnd").disabled = !live;
     if (!live) {
       if (renderedSessionId) {
@@ -319,6 +322,7 @@ export function startAttendanceAdmin(user, classIds = null) {
     if (current?.active) return;
     const { classId, sessionIndex, session } = currentSelection();
     if (!session) { err.textContent = "Chọn lớp và buổi học hợp lệ."; return; }
+    if (isFutureSession(session)) { err.textContent = "Buổi này chưa tới ngày học, chưa mở điểm danh được."; return; }
     if (!loadedCurrentClasses.has(classId)) { err.textContent = "Đang tải trạng thái điểm danh của lớp. Hãy thử lại sau giây lát."; return; }
     try {
       await refreshCurrentUserToken();
@@ -422,7 +426,9 @@ export function startAttendanceAdmin(user, classIds = null) {
     const latest = opened[0];
     $("attendanceRecordsMeta").textContent = latest
       ? `Phiên mở gần nhất: ${formatAttendanceTime(latest.startedAt)} · ${opened.length} lần mở${opened.length > 1 ? " · bảng gộp kết quả của mọi lần mở" : ""}`
-      : "Buổi này chưa mở phiên QR. Vẫn điểm danh tay được.";
+      : isFutureSession(currentSelection().session)
+        ? `Buổi này học ngày ${dateLabel(currentSelection().session.date)}, chưa tới ngày nên chưa mở điểm danh được.`
+        : "Buổi này chưa mở phiên QR. Vẫn điểm danh tay được.";
     // Theo dõi bản ghi của mọi lần mở buổi này (phiên đang chạy có thể chưa kịp vào danh sách sessions)
     const liveHere = current?.active && current.classId === classId && current.sessionIndex === sessionIndex;
     watchedSessionIds = [...new Set([liveHere ? current.sessionId : "", ...matching.map(item => item.sessionId)].filter(Boolean))];
@@ -519,7 +525,7 @@ export function startAttendanceAdmin(user, classIds = null) {
   // Buổi chưa từng mở thì dùng phiên "điểm danh tay" cố định của buổi (tạo khi ghi bản đầu tiên, không có QR).
   function manualTargetSession() {
     const { classId, sessionIndex, session } = currentSelection();
-    if (!session) return null;
+    if (!session || isFutureSession(session)) return null;
     if (current?.active && current.classId === classId && current.sessionIndex === sessionIndex) return current;
     return sessions.find(item => item.classId === classId && item.sessionIndex === sessionIndex)
       || { sessionId: `manual-${classId}-${sessionIndex}`, classId, sessionIndex, session, needsCreate: true };
@@ -631,7 +637,7 @@ export function startAttendanceAdmin(user, classIds = null) {
     renderCurrent();
     renderHistory();
   }, { signal });
-  sessionSelect.addEventListener("change", () => { sessionPicked = true; renderHistory(); }, { signal });
+  sessionSelect.addEventListener("change", () => { sessionPicked = true; renderCurrent(); renderHistory(); }, { signal });
   $("attendanceStart").addEventListener("click", startSession, { signal });
   $("attendanceEnd").addEventListener("click", endSession, { signal });
   $("attendanceQrOpen").addEventListener("click", openFullscreenQr, { signal });

@@ -134,35 +134,38 @@
       <div id="classCards"></div>
     </div>
 
-    <!-- Giảng viên đăng nhập /admin chỉ thấy mục Điểm danh của các lớp được gán (firestore.rules: isTeacherOf) -->
-    <div class="panel-page" id="pGiangVien" data-title="Giảng viên" hidden>
-      <p class="muted" id="teacherSummary" data-meta></p>
+    <!-- Người dùng: admin (toàn quyền) và giảng viên (chỉ mục Điểm danh của lớp được gán). Quyền thật nằm ở firestore.rules -->
+    <div class="panel-page" id="pNguoiDung" data-title="Người dùng" hidden>
+      <p class="muted" id="userSummary" data-meta></p>
       <div class="tools" data-actions>
-        <button class="btn btn-primary" type="button" id="teacherAdd">Thêm giảng viên</button>
+        <button class="btn btn-primary" type="button" id="userAdd">Thêm người dùng</button>
       </div>
-      <p class="err" id="teacherErr" role="alert"></p>
+      <p class="err" id="userErr" role="alert"></p>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>#</th><th>Họ tên</th><th>Email</th><th>Lớp điểm danh</th><th><span class="sr-only">Thao tác</span></th></tr></thead>
-          <tbody id="teacherRows"></tbody>
+          <thead><tr><th>#</th><th>Họ tên</th><th>Email</th><th>Vai trò</th><th>Lớp điểm danh</th><th><span class="sr-only">Thao tác</span></th></tr></thead>
+          <tbody id="userRows"></tbody>
         </table>
-        <p class="empty muted" id="teacherEmpty" hidden>Chưa có giảng viên. Bấm "Thêm giảng viên" để gán người điểm danh cho từng lớp.</p>
       </div>
-      <dialog class="modal modal-sm" id="teacherDialog" aria-labelledby="teacherFormTitle">
-        <form id="teacherForm" novalidate>
+      <dialog class="modal modal-sm" id="userDialog" aria-labelledby="userFormTitle">
+        <form id="userForm" novalidate>
           <div class="modal-head">
-            <h2 id="teacherFormTitle">Thêm giảng viên</h2>
+            <h2 id="userFormTitle">Thêm người dùng</h2>
             <button class="btn btn-ghost btn-sm" type="button" data-close>Đóng</button>
           </div>
           <div class="form-grid">
             <label class="fld span-2">Email Google <input name="email" type="email" autocomplete="off" spellcheck="false" maxlength="120"></label>
             <label class="fld span-2">Họ tên <input name="name" autocomplete="off" maxlength="80"></label>
-            <fieldset class="fld span-2 teacher-classes"><legend>Lớp điểm danh</legend><div id="teacherClassChecks"></div></fieldset>
+            <fieldset class="fld span-2 user-choice"><legend>Vai trò</legend>
+              <label><input type="radio" name="role" value="teacher" checked> Giảng viên <small class="muted">chỉ điểm danh lớp được gán</small></label>
+              <label><input type="radio" name="role" value="admin"> Admin <small class="muted">toàn quyền trang quản trị</small></label>
+            </fieldset>
+            <fieldset class="fld span-2 user-choice" id="userClassBox"><legend>Lớp điểm danh</legend><div id="userClassChecks"></div></fieldset>
           </div>
-          <p class="err" id="teacherFormErr" role="alert"></p>
+          <p class="err" id="userFormErr" role="alert"></p>
           <div class="modal-actions">
             <button class="btn btn-ghost" type="button" data-close>Huỷ</button>
-            <button class="btn btn-primary" type="submit" id="teacherFormSave">Lưu</button>
+            <button class="btn btn-primary" type="submit" id="userFormSave">Lưu</button>
           </div>
         </form>
       </dialog>
@@ -175,8 +178,6 @@
         <button class="seg-btn" type="button" role="tab" id="attendanceTabConfig" aria-controls="attendanceConfigView" aria-selected="false" aria-pressed="false" data-attendance-tab="config" hidden>Cấu hình</button>
       </div>
       <div id="attendanceRunView" role="tabpanel" aria-labelledby="attendanceTabRun">
-      <section class="attendance-card">
-        <h2>Mở phiên điểm danh</h2>
         <div class="tools attendance-tools">
           <select id="attendanceClass" aria-label="Lớp học"></select>
           <select id="attendanceSession" aria-label="Buổi học"></select>
@@ -195,7 +196,6 @@
             <span>Nhấn để phóng to</span>
           </button>
         </div>
-      </section>
 
       <!-- Màn chiếu: chỉ mã QR và thời gian còn lại của phiên -->
       <dialog class="attendance-qr-dialog" id="attendanceQrDialog" aria-label="Mã QR điểm danh">
@@ -208,16 +208,13 @@
         </div>
       </dialog>
 
-      <section class="attendance-card">
-        <h2>Bản ghi của buổi đang chọn</h2>
-        <p class="muted" id="attendanceRecordsMeta"></p>
+        <p class="muted attendance-records-meta" id="attendanceRecordsMeta"></p>
         <div class="table-wrap">
           <table>
             <thead><tr><th>Sinh viên</th><th>Email</th><th>Kết quả</th><th>Sai số GPS</th><th>Ghi nhận lúc</th><th></th></tr></thead>
             <tbody id="attendanceRows"></tbody>
           </table>
         </div>
-      </section>
       </div>
 
       <dialog class="modal modal-sm attendance-reason-dialog" id="attendanceReasonDialog" aria-labelledby="attendanceReasonTitle" aria-describedby="attendanceReasonDescription">

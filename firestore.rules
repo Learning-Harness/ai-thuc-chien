@@ -14,11 +14,19 @@ service cloud.firestore {
       return request.auth != null && request.auth.token.email_verified == true;
     }
 
-    function isAdmin() {
+    // Chủ hệ thống: cố định ở đây và trong src/lib/admins.js, không gỡ được từ trang quản trị
+    function isOwner() {
       return signedIn() && request.auth.token.email.lower() in [
         'phuonglhk@gmail.com',
         'nguyenquocan1010@gmail.com'
       ];
+    }
+
+    // Admin thêm từ mục Người dùng: attendance/teachers.admins = [email viết thường]
+    function isAdmin() {
+      let path = /databases/$(database)/documents/attendance/teachers;
+      return isOwner() || (signedIn() && exists(path)
+        && request.auth.token.email.lower() in get(path).data.get('admins', []));
     }
 
     function isStudent() {
@@ -92,7 +100,7 @@ service cloud.firestore {
     }
 
     // Sinh viên chỉ được điền MSSV khi ô đó đang trống, không sửa được trường nào khác
-    // Giảng viên điểm danh: attendance/teachers = { byEmail: { "<email>": ["modern", …] } }, chỉ admin ghi (mục Lớp trên /admin).
+    // Người dùng nhân sự: attendance/teachers = { byEmail: { "<email>": ["modern", …] }, admins: [email], names }, chỉ admin ghi (mục Người dùng trên /admin).
     // Giảng viên chỉ làm việc với lớp được gán: mở/kết thúc phiên, xoay mã QR, xem và duyệt bản ghi, xem danh sách sinh viên lớp đó.
     function teacherClasses() {
       let path = /databases/$(database)/documents/attendance/teachers;
@@ -223,7 +231,9 @@ service cloud.firestore {
         // (chặn ở đây thì giảng viên không mở được phiên nào), nên giảng viên được đọc dù classId là gì
         || (docId == 'current' && isTeacher());
       allow list: if false;
-      allow create, update, delete: if isAdmin();
+      allow create, update: if isAdmin()
+        && (docId != 'teachers' || request.resource.data.get('admins', []) is list);
+      allow delete: if isAdmin() && docId != 'teachers';
     }
 
     match /attendanceCurrent/{classId} {

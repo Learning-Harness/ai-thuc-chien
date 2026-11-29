@@ -6,7 +6,7 @@ import { createSidebar } from "./components/sidebar.js";
 import { createPageHeader } from "./components/page-header.js";
 import { downloadCsv } from "./lib/csv.js";
 import { startSchedule } from "./scripts/admin-schedule.js";
-import { startTeachers } from "./scripts/admin-teachers.js";
+import { startUsers } from "./scripts/admin-users.js";
 import { MAJORS } from "./lib/majors.js";
 
 const $ = id => document.getElementById(id);
@@ -17,7 +17,7 @@ let all = [], stopWatch = null, stopSchedule = null, stopTeachers = null, stopAt
 let adminUser = null, attendanceLoad = 0, attendanceReportLoad = 0;
 // null = admin (mọi lớp); mảng id lớp = giảng viên, chỉ thấy Điểm danh và Báo cáo của các lớp đó (gán ở mục Lớp)
 let staffClasses = null, userGen = 0;
-const ADMIN_ONLY = ["dang-ky", "sinh-vien", "lop", "giang-vien"];
+const ADMIN_ONLY = ["dang-ky", "sinh-vien", "lop", "nguoi-dung"];
 
 const toDate = ts => (ts && typeof ts.toDate === "function" ? ts.toDate() : null);
 const fmtDate = ts => { const d = toDate(ts); return d ? d.toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" }) : "—"; };
@@ -31,14 +31,14 @@ const ICONS = {
   list: '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2M9 12h6M9 16h6"/>',
   users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
   layers: '<path d="m12 2 10 5-10 5L2 7l10-5z"/><path d="m2 17 10 5 10-5M2 12l10 5 10-5"/>',
-  teacher: '<path d="M22 10 12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 2 9 2 12 0v-5"/>',
+  teacher: '<circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/><path d="m17 4 1.5 1.5L21 3"/>',
   check: '<path d="M20 6 9 17l-5-5"/><circle cx="12" cy="12" r="10"/>'
 };
 const NAV_ITEMS = [
   { id: "dang-ky", label: "Đăng ký", panel: "pDangKy", icon: ICONS.list },
   { id: "sinh-vien", label: "Sinh viên", panel: "pSinhVien", icon: ICONS.users },
   { id: "lop", label: "Lớp", panel: "pLop", icon: ICONS.layers },
-  { id: "giang-vien", label: "Giảng viên", panel: "pGiangVien", icon: ICONS.teacher },
+  { id: "nguoi-dung", label: "Người dùng", panel: "pNguoiDung", icon: ICONS.teacher },
   { id: "diem-danh", label: "Điểm danh", panel: "pDiemDanh", icon: ICONS.check }
 ];
 // Mục Điểm danh có hai tab: Mở phiên và Báo cáo (báo cáo chỉ tải khi mở tab). Link cũ #bao-cao-diem-danh mở thẳng tab Báo cáo
@@ -132,7 +132,7 @@ function startWatch(user) {
       : "Không tải được dữ liệu: " + err.message;
   });
   stopSchedule = startSchedule({ majors: MAJORS, registrations: () => all, setBadge: nav.setBadge, select: nav.select });
-  stopTeachers = startTeachers({ setBadge: nav.setBadge });
+  stopTeachers = startUsers({ setBadge: nav.setBadge, email: user.email });
   if (nav.current === "diem-danh") loadAttendancePanel();
   if (nav.current === "diem-danh" && attendanceTab === "report") loadAttendanceReport();
 }
@@ -153,12 +153,17 @@ function loadAttendanceReport() {
   }).catch(e => { $("attendanceReportErr").textContent = `Không mở được báo cáo: ${e.message}`; });
 }
 
-// Lớp được gán cho email này ở attendance/teachers; người không phải giảng viên bị rules từ chối đọc → không có lớp nào
-async function teacherClassesOf(email) {
+// Vai trò theo attendance/teachers: admin thêm từ mục Người dùng, hoặc giảng viên với các lớp được gán.
+// Người không thuộc hai nhóm này bị rules từ chối đọc → không có quyền gì
+async function staffRoleOf(email) {
+  const key = String(email || "").toLowerCase();
   try {
-    const teachers = await readDocument("attendance/teachers");
-    return (teachers?.byEmail?.[String(email || "").toLowerCase()] || []).filter(id => CLASSES[id]);
-  } catch { return []; }
+    const doc = await readDocument("attendance/teachers");
+    return {
+      admin: (doc?.admins || []).map(a => String(a).toLowerCase()).includes(key),
+      classes: (doc?.byEmail?.[key] || []).filter(id => CLASSES[id])
+    };
+  } catch { return { admin: false, classes: [] }; }
 }
 
 onUserChange(async user => {
@@ -175,7 +180,13 @@ onUserChange(async user => {
   $("who").hidden = !user;
   if (!user) { showView("vLogin"); return; }
   $("whoMail").textContent = user.email;
-  if (isAdminEmail(user.email)) {
+  let role = null;
+  if (!isAdminEmail(user.email)) {
+    showView("vLoading");
+    role = await staffRoleOf(user.email);
+    if (my !== userGen) return;
+  }
+  if (!role || role.admin) {
     nav.setHidden(ADMIN_ONLY, false);
     // Admin có đủ quyền của giảng viên (mở phiên, điểm danh tay) cộng thêm Cấu hình
     $("attendanceTabRun").hidden = false;
@@ -185,9 +196,7 @@ onUserChange(async user => {
     startWatch(user);
     return;
   }
-  showView("vLoading");
-  const classes = await teacherClassesOf(user.email);
-  if (my !== userGen) return;
+  const { classes } = role;
   if (!classes.length) { $("deniedMail").textContent = user.email; showView("vDenied"); return; }
   // Giảng viên: chỉ mục Điểm danh và Báo cáo, dữ liệu giới hạn ở lớp được gán (firestore.rules chặn phần còn lại)
   staffClasses = classes;

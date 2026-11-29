@@ -139,3 +139,10 @@ tr.is-picked td { background: #FFF4EC; }
   .tools .sm { min-width: 0; flex-basis: 100%; }
   .who span { display: none; }
 }
+/* Mục Người dùng: chọn vai trò và lớp trong hộp thoại */
+.user-choice { display: grid; gap: 6px; margin: 0; padding: 0; border: 0; }
+.user-choice legend { margin-bottom: 4px; padding: 0; }
+.user-choice label, #userClassChecks label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; color: var(--ink); font-weight: 500; cursor: pointer; }
+.user-choice input { accent-color: var(--orange); }
+.user-choice small { font-weight: 400; }
+#userClassChecks { display: grid; gap: 6px; }

@@ -133,3 +133,11 @@
 .attendance-report-bar .seg { margin: 0; }
 .att-class-filter { margin: 0 0 16px; }
 .att-class-filter .seg-btn { padding: 6px 12px; font-size: .82rem; }
+/* Tab Mở phiên: điều khiển, QR và bảng sinh viên trong một khối, không lồng khung */
+#attendanceRunView #attendanceErr:empty { display: none; }
+.attendance-records-meta { margin: 16px 0 8px; font-size: .88rem; }
+.attendance-tools { flex-wrap: nowrap; }
+.attendance-tools > .sm:first-of-type { flex: 0 1 260px; min-width: 0; }
+.attendance-tools > .sm:nth-of-type(2) { flex: 1 1 auto; min-width: 0; }
+.attendance-tools .sm-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 900px) { .attendance-tools { flex-wrap: wrap; } .attendance-tools > .sm { flex-basis: 100% !important; } }

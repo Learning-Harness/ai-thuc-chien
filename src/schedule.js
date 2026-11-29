@@ -66,10 +66,11 @@ onUserChange(async user => {
   studentAttendanceRecordsLoaded = false;
   $("who").hidden = !user;
   if (!user) { showView("vLogin"); return; }
-  if (isAdminEmail(user.email)) {
+  if (isAdminEmail(user.email) || await isStaffAdmin(user.email)) {
     location.replace("/admin/");
     return;
   }
+  if (my !== gen) return;
   $("whoMail").textContent = user.email;
   showView("vLoading");
   const email = String(user.email || "").toLowerCase();
@@ -370,6 +371,12 @@ function renderSessions(cls) {
     });
     return day;
   }));
+}
+
+// Admin thêm từ mục Người dùng (attendance/teachers.admins); sinh viên bị rules từ chối đọc → false
+async function isStaffAdmin(email) {
+  try { return ((await readDocument("attendance/teachers"))?.admins || []).includes(String(email || "").toLowerCase()); }
+  catch { return false; }
 }
 
 function attendanceStatusForSession(sessionIndex) {
