@@ -4,7 +4,7 @@ import {
   attendanceExpiry, createAttendanceSession, createManualAttendance, grantAttendanceRetry, readDocument, refreshCurrentUserToken, reviewAttendanceRecord, rotateAttendanceQr, saveAttendanceDocument, signOutUser,
   watchAttendanceCurrent, watchAttendanceSessions, watchClassAttendanceRecords, watchClassAttendanceSessions, watchClassStudents, watchEachClass
 } from "../lib/firebase.js";
-import { attendanceQrPayload, bestRecordByStudent, formatAttendanceTime } from "../lib/attendance.js";
+import { attendanceCode, attendanceQrPayload, bestRecordByStudent, formatAttendanceTime } from "../lib/attendance.js";
 import { wireDialog } from "../components/dialog.js";
 import { CLASSES } from "./course.js";
 
@@ -257,6 +257,7 @@ export function startAttendanceAdmin(user, classIds = null) {
     $("attendanceLiveTitle").textContent = `${cls?.short || current.classId} · ${session?.topic || "Buổi học"}`;
     $("attendanceLiveInfo").textContent = session ? `${dateLabel(session.date)} · ${session.from}–${session.to} · ${session.room}` : "";
     if (current.currentToken) renderQr(current.sessionId, current.currentToken);
+    $("attendanceCode").textContent = $("attendanceQrCodeText").textContent = attendanceCode(current.currentToken);
     ensureRotationTimer();
     tick();
   }

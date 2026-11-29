@@ -11,6 +11,10 @@ export function attendanceQrPayload(sessionId, token) {
   return `ai-attendance:${sessionId}:${token}`;
 }
 
+// Mã 4 ký tự cho sinh viên không dùng được camera: 4 ký tự đầu của token QR (hex, viết hoa), nên đổi cùng lúc với QR.
+// Sinh viên gõ mã, trang /lich so với token đang mở rồi gửi token đầy đủ như khi quét QR (rules kiểm tra token như cũ).
+export const attendanceCode = token => String(token || "").slice(0, 4).toUpperCase();
+
 export function parseAttendanceQr(value) {
   const match = /^ai-attendance:([a-zA-Z0-9_-]{8,80}):([a-zA-Z0-9_-]{16,100})$/.exec(String(value || "").trim());
   return match ? { sessionId: match[1], token: match[2] } : null;

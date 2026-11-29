@@ -76,6 +76,13 @@
         <div><p class="eyebrow">ĐIỂM DANH TRÊN LỚP</p><h2 id="studentAttendanceTitle">Chưa có phiên điểm danh</h2><p class="muted" id="studentAttendanceInfo"></p></div>
         <button class="btn btn-primary" id="scanAttendanceBtn" type="button" hidden>Quét QR điểm danh</button>
       </div>
+      <form class="attendance-code-form" id="attendanceCodeForm" hidden novalidate>
+        <label for="attendanceCodeInput">Camera không dùng được? Nhập mã 4 ký tự trên màn hình lớp</label>
+        <div class="attendance-code-row">
+          <input id="attendanceCodeInput" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="4" placeholder="VD: 7F3A">
+          <button class="btn btn-ghost" type="submit" id="attendanceCodeSubmit">Gửi mã</button>
+        </div>
+      </form>
       <p class="err" id="studentAttendanceErr" role="alert"></p>
       <p class="attendance-result" id="studentAttendanceResult" aria-live="polite"></p>
       <div class="attendance-camera" id="attendanceCamera" hidden>

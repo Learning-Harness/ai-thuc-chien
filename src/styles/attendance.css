@@ -141,3 +141,13 @@
 .attendance-tools > .sm:nth-of-type(2) { flex: 1 1 auto; min-width: 0; }
 .attendance-tools .sm-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 900px) { .attendance-tools { flex-wrap: wrap; } .attendance-tools > .sm { flex-basis: 100% !important; } }
+/* Mã 4 ký tự nhập tay, đổi cùng lúc với QR */
+.attendance-code-line { margin: 6px 0; font-size: .9rem; }
+.attendance-code { font: 700 1.1rem var(--f-mono); letter-spacing: .18em; color: var(--orange-deep); }
+.attendance-qr-code-text { margin: 16px 0 0; color: var(--muted); font-size: clamp(1rem, 2.4vh, 1.3rem); }
+.attendance-qr-code-text b { display: inline-block; margin-left: 6px; color: var(--ink); font: 700 clamp(2rem, 7vh, 3.6rem)/1 var(--f-mono); letter-spacing: .2em; vertical-align: middle; }
+.attendance-code-form { display: grid; gap: 6px; margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line); }
+.attendance-code-form label { color: var(--muted); font-size: .85rem; font-weight: 600; }
+.attendance-code-row { display: flex; gap: 8px; }
+.attendance-code-row input { width: 9ch; min-width: 0; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); font: 700 1.1rem var(--f-mono); letter-spacing: .25em; text-transform: uppercase; }
+.attendance-code-row input:focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; }

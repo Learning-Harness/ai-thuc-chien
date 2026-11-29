@@ -190,6 +190,7 @@
             <h3 id="attendanceLiveTitle"></h3>
             <p class="muted" id="attendanceLiveInfo"></p>
             <p class="mono" id="attendanceCountdown"></p>
+            <p class="attendance-code-line">Mã nhập tay: <b class="attendance-code" id="attendanceCode"></b></p>
           </div>
           <button class="attendance-qr-trigger" id="attendanceQrOpen" type="button" aria-haspopup="dialog" aria-label="Phóng to mã QR điểm danh">
             <img id="attendanceQr" alt="Mã QR điểm danh đang hoạt động">
@@ -203,6 +204,7 @@
           <button class="attendance-qr-close" id="attendanceQrClose" type="button" aria-label="Đóng mã QR">×</button>
           <main class="attendance-qr-content">
             <div class="attendance-qr-code"><img id="attendanceQrFullscreen" alt="Mã QR điểm danh toàn màn hình"></div>
+            <p class="attendance-qr-code-text">Không quét được? Nhập mã <b id="attendanceQrCodeText"></b></p>
             <p class="attendance-qr-countdown" id="attendanceQrCountdown" aria-live="off"></p>
           </main>
         </div>

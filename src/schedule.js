@@ -8,7 +8,7 @@ import { SID_RE, cleanSid, safeUrl } from "./lib/schedule.js";
 import { CLASSES } from "./scripts/course.js";
 import { isAdminEmail } from "./lib/admins.js";
 import "./styles/attendance.css";
-import { bestRecordByStudent, distanceMeters, parseAttendanceQr, passedAttendance } from "./lib/attendance.js";
+import { attendanceCode, bestRecordByStudent, distanceMeters, parseAttendanceQr, passedAttendance } from "./lib/attendance.js";
 import {
   retryAttendanceRecord, saveAttendanceRecord, watchAttendanceCurrent, watchAttendanceRecord,
   watchClassAttendanceSessions, watchStudentAttendanceRecords
@@ -197,9 +197,18 @@ function slotRecord(sessionIndex) {
   return [...bestRecordByStudent(studentAttendanceRecords.filter(record => runIds.has(record.sessionId))).values()][0] || null;
 }
 
+// Bị từ chối do GPS (ngoài khuôn viên, sai số cao, không lấy được vị trí) và giảng viên chưa đánh dấu vắng: tự quét lại trong phiên
+const canSelfRetry = record => record?.status === "rejected" && !record.reviewReason && !record.retryAllowed;
+const GPS_HINT = {
+  outside: "Vị trí của bạn đang ở ngoài khuôn viên. Hãy vào lớp rồi quét lại.",
+  poor_accuracy: "GPS chưa đủ chính xác. Bật định vị chính xác, ra gần cửa sổ rồi quét lại.",
+  unavailable: "Không lấy được vị trí. Hãy cho phép trang dùng vị trí rồi quét lại."
+};
+let submitting = false;
+
 function renderStudentAttendance() {
   const matching = attendanceSession?.active && attendanceSession.classId === me?.classId;
-  const retryAllowed = attendanceRecord?.retryAllowed === true;
+  const retryAllowed = attendanceRecord?.retryAllowed === true || canSelfRetry(attendanceRecord);
   // Chưa có bản ghi ở lần mở này nhưng đã có mặt ở lần mở trước của cùng buổi: coi như đã điểm danh, không cần quét lại
   const earlier = matching && !attendanceRecord ? slotRecord(attendanceSession.sessionIndex) : null;
   const shown = attendanceRecord || (passedAttendance(earlier) ? earlier : null);
@@ -208,11 +217,14 @@ function renderStudentAttendance() {
     ? `${attendanceSession.topic || "Buổi học"} · ${attendanceSession.date || ""} · ${attendanceSession.from || ""}–${attendanceSession.to || ""} · ${attendanceSession.room || ""}`
     : "Khi giảng viên bắt đầu phiên, nút quét QR sẽ xuất hiện ở đây.";
   $("scanAttendanceBtn").hidden = !matching || (!!shown && !retryAllowed) || cameraOpen;
-  $("scanAttendanceBtn").textContent = retryAllowed ? "Điểm danh lại" : "Quét QR điểm danh";
+  $("scanAttendanceBtn").textContent = retryAllowed ? "Quét lại QR" : "Quét QR điểm danh";
+  $("attendanceCodeForm").hidden = !matching || (!!shown && !retryAllowed) || submitting;
   $("scanAttendanceBtn").disabled = !!shown && !retryAllowed;
   if (shown) {
-    const outcome = retryAllowed
+    const outcome = attendanceRecord?.retryAllowed
       ? "Giảng viên đã cho phép điểm danh lại. Hãy quét QR mới trong lớp."
+      : canSelfRetry(shown)
+        ? GPS_HINT[shown.gpsResult] || "Điểm danh chưa thành công. Hãy quét lại trong lớp."
       : passedAttendance(shown)
         ? "Điểm danh thành công."
         : "Bạn hiện không có mặt ở lớp.";
@@ -251,8 +263,21 @@ async function handleAttendanceQr(raw) {
     return;
   }
   stopCamera();
+  await submitAttendance(decoded);
+}
+
+// Gửi điểm danh cho QR đã quét hoặc mã 4 ký tự (cả hai đều mang token đang hiệu lực); chặn gửi trùng
+async function submitAttendance(decoded) {
+  if (submitting) return;
+  submitting = true;
+  try { await sendAttendance(decoded); }
+  finally { submitting = false; renderStudentAttendance(); }
+}
+
+async function sendAttendance(decoded) {
   $("scanAttendanceBtn").hidden = true;
   $("scanAttendanceBtn").disabled = true;
+  $("attendanceCodeForm").hidden = true;
   $("studentAttendanceErr").textContent = "Đang gửi điểm danh…";
   try {
     const config = await readDocument("attendance/config");
@@ -281,7 +306,7 @@ async function handleAttendanceQr(raw) {
       accuracyMeters,
       token: decoded.token
     };
-    if (attendanceRecord?.retryAllowed) {
+    if (attendanceRecord?.retryAllowed || canSelfRetry(attendanceRecord)) {
       const attemptCount = (Number(attendanceRecord.attemptCount) || 1) + 1;
       await refreshCurrentUserToken();
       await retryAttendanceRecord(id, { ...submission, attemptCount, retryAllowed: false });
@@ -299,13 +324,34 @@ async function handleAttendanceQr(raw) {
       return;
     }
     $("studentAttendanceErr").textContent = e.code === "permission-denied"
-      ? attendanceRecord?.retryAllowed
-        ? "Chưa gửi được lượt điểm danh lại. Hãy quét QR đang còn hiệu lực trong phiên lớp."
+      ? attendanceRecord?.retryAllowed || canSelfRetry(attendanceRecord)
+        ? "Chưa gửi được lượt điểm danh lại. Hãy quét QR (hoặc nhập mã) đang còn hiệu lực trong phiên lớp."
         : "Điểm danh bị từ chối. Mã có thể đã hết hạn hoặc tài khoản đã có bản ghi cho buổi này."
       : `Không gửi được điểm danh: ${e.code || e.message}`;
     renderStudentAttendance();
   }
 }
+
+// Nhập mã 4 ký tự thay cho quét QR: so với token đang mở của lớp rồi gửi như một lượt quét
+$("attendanceCodeInput").addEventListener("input", e => { e.target.value = e.target.value.toUpperCase().replace(/[^0-9A-F]/g, ""); });
+$("attendanceCodeForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const code = $("attendanceCodeInput").value.trim().toUpperCase();
+  if (code.length !== 4) { $("studentAttendanceErr").textContent = "Mã gồm 4 ký tự (chữ số 0–9 và chữ A–F)."; return; }
+  const live = attendanceSession;
+  const expiry = live?.tokenExpiresAt?.toMillis?.() || 0;
+  if (!live?.active || live.classId !== me?.classId || !live.currentToken || expiry <= Date.now()) {
+    $("studentAttendanceErr").textContent = "Phiên điểm danh của lớp đang không mở hoặc mã vừa đổi. Hãy nhập mã mới trên màn hình.";
+    return;
+  }
+  if (attendanceCode(live.currentToken) !== code) {
+    $("studentAttendanceErr").textContent = "Mã không đúng hoặc đã đổi. Hãy nhập mã đang hiển thị trên màn hình lớp.";
+    return;
+  }
+  $("attendanceCodeInput").value = "";
+  if (cameraOpen) stopCamera();
+  await submitAttendance({ sessionId: live.sessionId, token: live.currentToken });
+});
 
 $("scanAttendanceBtn").addEventListener("click", async () => {
   $("studentAttendanceErr").textContent = "";

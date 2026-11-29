@@ -281,7 +281,9 @@ service cloud.firestore {
       allow update: if ((isAdmin() || isTeacherOf(resource.data.classId)) && validAdminAttendanceReview())
         || ((isAdmin() || isTeacherOf(resource.data.classId)) && validAdminRetryGrant())
         || (isListed()
-          && resource.data.retryAllowed == true
+          // Được giảng viên cho điểm danh lại, hoặc tự quét lại khi bị từ chối do GPS (chưa bị giảng viên đánh dấu vắng)
+          && (resource.data.get('retryAllowed', false) == true
+            || (resource.data.status == 'rejected' && resource.data.get('reviewReason', null) == null))
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'gpsResult', 'accuracyMeters', 'token', 'submittedAt', 'retryAllowed', 'attemptCount'])
           && request.resource.data.retryAllowed == false
           && request.resource.data.attemptCount == resource.data.attemptCount + 1
