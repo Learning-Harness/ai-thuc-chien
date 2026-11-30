@@ -1,4 +1,4 @@
-import { signInWithGoogle, signInWithDemoRole, signOutUser, onUserChange, readDocument, watchRegistrations } from "./lib/firebase.js";
+import { signInWithGoogle, signInWithDemoRole, signOutUser, onUserChange, readDocument, watchRegistrations, demoSignInAvailable } from "./lib/firebase.js";
 import { CLASSES } from "./scripts/course.js";
 import { isAdminEmail } from "./lib/admins.js";
 import { enhanceSelects } from "./components/dropdown.js";
@@ -215,7 +215,7 @@ $("signInBtn").addEventListener("click", async () => {
   try { await signInWithGoogle(); }
   catch (e) { if (e.code !== "auth/popup-closed-by-user" && e.code !== "auth/cancelled-popup-request") $("loginErr").textContent = "Đăng nhập chưa thành công: " + (e.code || e.message); }
 });
-if (import.meta.env.DEV) {
+if (demoSignInAvailable) {
   $("demoLoginButtons").hidden = false;
   [["demoAdminBtn", "admin"], ["demoStudentBtn", "student"]].forEach(([id, role]) => {
     $(id).addEventListener("click", async () => {

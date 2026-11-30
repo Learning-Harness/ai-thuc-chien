@@ -1,6 +1,6 @@
 // Trang /lich: sinh viên trong danh sách đăng nhập Google, kiểm tra lại thông tin, rồi xem lịch học chính thức
 // của lớp mình (admin xếp lớp vào students/{email}.classId, lịch từng lớp nằm trong course.js). Quyền do firestore.rules kiểm soát.
-import { signInWithGoogle, signInWithDemoRole, signOutUser, onUserChange, readDocument, watchDocument, updateStudentInfo, joinClass, refreshCurrentUserToken } from "./lib/firebase.js";
+import { signInWithGoogle, signInWithDemoRole, signOutUser, onUserChange, readDocument, watchDocument, updateStudentInfo, joinClass, refreshCurrentUserToken, demoSignInAvailable } from "./lib/firebase.js";
 import { MAJORS } from "./lib/majors.js";
 import { enhanceSelects } from "./components/dropdown.js";
 import { createClawdWalker } from "./components/clawd-walker.js";
@@ -577,7 +577,7 @@ $("signInBtn").addEventListener("click", async () => {
   try { await signInWithGoogle(); }
   catch (e) { if (e.code !== "auth/popup-closed-by-user" && e.code !== "auth/cancelled-popup-request") $("loginErr").textContent = "Đăng nhập chưa thành công: " + (e.code || e.message); }
 });
-if (import.meta.env.DEV) {
+if (demoSignInAvailable) {
   $("demoLoginButtons").hidden = false;
   [["demoAdminBtn", "admin"], ["demoStudentBtn", "student"]].forEach(([id, role]) => {
     $(id).addEventListener("click", async () => {

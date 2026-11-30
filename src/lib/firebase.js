@@ -15,8 +15,20 @@ if (useAuthEmulator) {
 }
 
 // Dữ liệu đi qua backend riêng (src/lib/backend.js); Firebase chỉ còn lo đăng nhập Google và cấp ID token
+// Phiên không làm mới được token (vd. phiên của Auth emulator còn lưu khi chuyển sang `npm run dev:prod-api`):
+// SDK không tự đăng xuất với các mã này, nên đăng xuất để quay về màn hình đăng nhập thay vì thử lại mãi.
+const DEAD_SESSION = new Set(["auth/invalid-refresh-token", "auth/user-token-expired", "auth/user-disabled", "auth/user-not-found", "auth/invalid-user-token"]);
 initBackend({
-  token: async (forceRefresh) => { await auth.authStateReady(); return auth.currentUser ? auth.currentUser.getIdToken(forceRefresh) : null; },
+  token: async (forceRefresh) => {
+    await auth.authStateReady();
+    if (!auth.currentUser) return null;
+    try {
+      return await auth.currentUser.getIdToken(forceRefresh);
+    } catch (error) {
+      if (DEAD_SESSION.has(error?.code)) { await signOut(auth); return null; }
+      throw error;
+    }
+  },
   onUser: cb => onAuthStateChanged(auth, cb),
 });
 
@@ -43,6 +55,9 @@ export async function signInWithDemoRole(role) {
 }
 
 export const signOutUser = () => signOut(auth);
+
+// Nút đăng nhập nhanh chỉ có nghĩa khi dùng Auth emulator (npm run dev), không có ở dev:prod-api
+export const demoSignInAvailable = useAuthEmulator;
 
 export const refreshCurrentUserToken = () => auth.currentUser?.getIdToken(true);
 
