@@ -226,13 +226,8 @@ function slotRecord(sessionIndex) {
   return [...bestRecordByStudent(studentAttendanceRecords.filter(record => runIds.has(record.sessionId))).values()][0] || null;
 }
 
-// Bị từ chối do GPS (ngoài khuôn viên, sai số cao, không lấy được vị trí) và giảng viên chưa đánh dấu vắng: tự quét lại trong phiên
+// Bị từ chối do GPS và giảng viên chưa đánh dấu vắng: tự quét lại trong phiên (không nói lý do GPS với sinh viên)
 const canSelfRetry = record => record?.status === "rejected" && !record.reviewReason && !record.retryAllowed;
-const GPS_HINT = {
-  outside: "Vị trí của bạn đang ở ngoài khuôn viên. Hãy vào lớp rồi quét lại.",
-  poor_accuracy: "GPS chưa đủ chính xác. Bật định vị chính xác, ra gần cửa sổ rồi quét lại.",
-  unavailable: "Không lấy được vị trí. Hãy cho phép trang dùng vị trí rồi quét lại."
-};
 let submitting = false;
 
 function renderStudentAttendance() {
@@ -253,7 +248,7 @@ function renderStudentAttendance() {
     const outcome = attendanceRecord?.retryAllowed
       ? "Giảng viên đã cho phép điểm danh lại. Hãy quét QR mới trong lớp."
       : canSelfRetry(shown)
-        ? GPS_HINT[shown.gpsResult] || "Điểm danh chưa thành công. Hãy quét lại trong lớp."
+        ? "Điểm danh chưa thành công. Hãy quét lại."
       : passedAttendance(shown)
         ? "Điểm danh thành công."
         : "Bạn hiện không có mặt ở lớp.";
@@ -310,7 +305,7 @@ async function sendAttendance(decoded) {
   $("studentAttendanceErr").textContent = "Đang gửi điểm danh…";
   try {
     const config = await readDocument("attendance/config");
-    if (!config?.center || !Number.isFinite(config.radiusMeters) || !Number.isFinite(config.accuracyThresholdMeters)) throw new Error("Chưa có cấu hình phạm vi GPS của trường.");
+    if (!config?.center || !Number.isFinite(config.radiusMeters) || !Number.isFinite(config.accuracyThresholdMeters)) throw new Error("Phiên điểm danh chưa sẵn sàng. Hãy báo giảng viên.");
     let gpsResult = "unavailable", accuracyMeters = null;
     if (navigator.geolocation) {
       try {
@@ -385,7 +380,7 @@ $("attendanceCodeForm").addEventListener("submit", async e => {
 $("scanAttendanceBtn").addEventListener("click", async () => {
   $("studentAttendanceErr").textContent = "";
   if (!window.isSecureContext && location.hostname !== "localhost" && location.hostname !== "127.0.0.1") {
-    $("studentAttendanceErr").textContent = "Camera và GPS cần HTTPS trên điện thoại."; return;
+    $("studentAttendanceErr").textContent = "Điểm danh cần mở trang bằng HTTPS trên điện thoại."; return;
   }
   if (!navigator.mediaDevices?.getUserMedia) { $("studentAttendanceErr").textContent = "Trình duyệt không hỗ trợ camera. Hãy mở trang này trên điện thoại bằng HTTPS."; return; }
   cameraOpen = true;
