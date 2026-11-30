@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "dev:lan": "vite --host 192.168.1.3",
+    "dev:prod-api": "vite --mode prod-api",
     "build": "vite build",
     "preview": "vite preview",
     "emulators": "npx -y firebase-tools emulators:start --only auth",

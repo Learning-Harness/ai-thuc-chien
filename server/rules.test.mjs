@@ -78,7 +78,8 @@ test("sinh viên chỉ đọc bản ghi của mình", () => {
   assert.equal(core.getDoc(student, `attendanceRecords/${SESSION}_linh@example.test`).status, "present");
   assert.equal(core.getDoc(student, `attendanceRecords/${OTHER_SESSION}_linh@example.test`), null); // chưa có vẫn theo dõi được
   denied(() => core.getDoc(crossStudent, `attendanceRecords/${SESSION}_linh@example.test`));
-  // truy vấn lấy cả bản ghi của người khác thì bị từ chối (kiểm tra từng document trả về)
+  // như Firestore: truy vấn không lọc theo email của mình bị từ chối ngay, kể cả khi chưa có bản ghi của người khác
+  denied(() => core.query(student, { collection: "attendanceRecords", where: [["classId", "==", "modern"]] }));
   core.write(crossStudent, [scan(crossStudent)]);
   denied(() => core.query(student, { collection: "attendanceRecords", where: [["classId", "==", "modern"]] }));
   assert.equal(core.query(student, { collection: "attendanceRecords", where: [["classId", "==", "modern"], ["studentEmail", "==", student.email]] }).length, 1);

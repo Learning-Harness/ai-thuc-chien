@@ -105,7 +105,7 @@ function handleEvent(chunk, own) {
 
 async function connect() {
   const gen = ++generation;
-  const own = { conn: null, controller: new AbortController() };
+  const own = { conn: null, controller: new AbortController(), lastByte: Date.now() };
   stream = own;
   try {
     const token = await getToken(false);
@@ -117,6 +117,7 @@ async function connect() {
     for (;;) {
       const { value, done } = await reader.read();
       if (done) break;
+      own.lastByte = Date.now();
       buffer += value;
       let end;
       while ((end = buffer.indexOf("\n\n")) >= 0) {
@@ -142,6 +143,16 @@ function restartStream() {
   stream = null;
   if (subs.size && API) connect();
 }
+
+// Server ping mỗi 20 giây. Điện thoại ngủ hoặc đổi mạng có thể để lại luồng "chết" không báo lỗi:
+// quá 45 giây không nhận byte nào, hoặc vừa có mạng lại / mở lại tab sau 30 giây, thì nối lại.
+const STALL_MS = 45_000;
+const staleFor = () => (stream ? Date.now() - stream.lastByte : Infinity);
+setInterval(() => { if (subs.size && stream && staleFor() > STALL_MS) restartStream(); }, 15_000);
+addEventListener("online", () => { if (subs.size) restartStream(); });
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && subs.size && staleFor() > 30_000) restartStream();
+});
 
 // target: { doc: "col/id" } | { query: { collection, where, orderBy } }. Trả về hàm huỷ theo dõi.
 export function listen(target, onData, onError) {

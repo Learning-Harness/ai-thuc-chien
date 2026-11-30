@@ -69,6 +69,10 @@ export function createCore(store, { now = () => Date.now() } = {}) {
     if (!COLLECTIONS.includes(collection)) throw invalid(`unknown collection: ${collection}`);
     if (!Array.isArray(where) || where.some(w => !Array.isArray(w) || w.length !== 3 || typeof w[0] !== "string" || w[1] !== "==")) throw invalid("only == filters are supported");
     const time = now();
+    // Như Firestore: rules phải cho phép chỉ dựa trên điều kiện của truy vấn (document giả chỉ có các trường được lọc),
+    // nên truy vấn thiếu bộ lọc bị từ chối ngay cả khi lúc này mọi kết quả đều đọc được.
+    const constrained = Object.fromEntries(where.map(([field, , value]) => [field, value]));
+    if (!evaluate("list", collection, { auth, id: undefined, old: constrained, data: null, time })) throw deny();
     let rows = store.all(collection).filter(([, doc]) => where.every(([field, , value]) => Object.hasOwn(doc, field) && sameValue(doc[field], value)));
     if (orderBy) {
       const { field, direction = "asc" } = orderBy;
@@ -77,7 +81,7 @@ export function createCore(store, { now = () => Date.now() } = {}) {
     } else {
       rows.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
     }
-    // Như Firestore: có một document không được đọc thì cả truy vấn bị từ chối
+    // Phòng thủ thêm: có một document không được đọc thì cả truy vấn bị từ chối
     if (rows.some(([id, doc]) => !evaluate("list", collection, { auth, id, old: doc, data: null, time }))) throw deny();
     return rows.map(([id, doc]) => ({ id, data: doc }));
   }

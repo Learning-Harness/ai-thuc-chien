@@ -7,7 +7,9 @@ const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 
 // Development dùng Auth emulator để không đăng nhập nhầm tài khoản thật; dữ liệu nằm ở backend local (npm run server:dev, cổng 8790).
-if (import.meta.env.DEV) {
+// Riêng `npm run dev:prod-api` (mode prod-api): đăng nhập Google thật và gọi backend thật qua VITE_API_URL — ghi vào dữ liệu thật.
+const useAuthEmulator = import.meta.env.DEV && import.meta.env.MODE !== "prod-api";
+if (useAuthEmulator) {
   const emulatorHost = import.meta.env.VITE_FIREBASE_EMULATOR_HOST || window.location.hostname || "127.0.0.1";
   connectAuthEmulator(auth, `http://${emulatorHost}:9099`, { disableWarnings: true });
 }
@@ -26,7 +28,7 @@ export async function signInWithGoogle(params = {}) {
 }
 
 export async function signInWithDemoRole(role) {
-  if (!import.meta.env.DEV) throw new Error("Demo sign-in is available only in development.");
+  if (!useAuthEmulator) throw new Error("Demo sign-in is available only with the Auth emulator (npm run dev).");
 
   const accounts = {
     admin: { sub: "local-demo-admin", email: "phuonglhk@gmail.com", name: "Demo Admin" },

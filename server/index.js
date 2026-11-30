@@ -56,7 +56,9 @@ async function authOf(req) {
 const connections = new Map(); // connId → { res, auth, subs: Map<subId, { target, deps, last }> }
 const PERMISSION_DEPS = ["students", "attendance", "schedule"]; // quyền đọc phụ thuộc các collection này
 
-const send = (conn, payload) => conn.res.write(`data: ${JSON.stringify(payload)}\n\n`);
+// Luồng có thể vừa đóng (hết hạn token, mất mạng) trước khi sự kiện close kịp dọn: không ghi vào luồng đã đóng
+const write = (conn, text) => { if (!conn.res.writableEnded && !conn.res.destroyed) conn.res.write(text); };
+const send = (conn, payload) => write(conn, `data: ${JSON.stringify(payload)}\n\n`);
 
 function evaluateSub(conn, subId, sub) {
   let result;
@@ -69,7 +71,7 @@ function evaluateSub(conn, subId, sub) {
   const json = JSON.stringify(result);
   if (json === sub.last) return;
   sub.last = json;
-  conn.res.write(`data: {"sub":${JSON.stringify(subId)},${json.slice(1)}\n\n`);
+  write(conn, `data: {"sub":${JSON.stringify(subId)},${json.slice(1)}\n\n`);
 }
 
 // Gom các lượt ghi trong cùng một vòng sự kiện, rồi tính lại các đăng ký bị ảnh hưởng
@@ -93,12 +95,15 @@ function openStream(req, res, { auth, exp }) {
   res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache, no-transform", "x-accel-buffering": "no", connection: "keep-alive" });
   const conn = { res, auth, subs: new Map() };
   connections.set(connId, conn);
-  res.write(`event: hello\ndata: ${JSON.stringify({ conn: connId })}\n\n`);
-  const ping = setInterval(() => res.write(": ping\n\n"), 25_000);
+  // Ping đều đặn: giữ kết nối qua proxy/tunnel và để trình duyệt biết luồng còn sống
+  const ping = setInterval(() => write(conn, ": ping\n\n"), 20_000);
   // Đóng khi token hết hạn để trình duyệt nối lại bằng token mới
   const lifetime = Math.min(Math.max((exp - Date.now() / 1000) * 1000, 60_000), 60 * 60_000);
-  const expire = setTimeout(() => res.end(), lifetime);
-  req.on("close", () => { clearInterval(ping); clearTimeout(expire); connections.delete(connId); });
+  const close = () => { clearInterval(ping); clearTimeout(expire); connections.delete(connId); };
+  const expire = setTimeout(() => { close(); res.end(); }, lifetime);
+  res.on("close", close);
+  res.on("error", close);
+  write(conn, `event: hello\ndata: ${JSON.stringify({ conn: connId })}\n\n`);
 }
 
 function connFor(body, auth) {
