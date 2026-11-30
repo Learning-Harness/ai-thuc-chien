@@ -22,6 +22,8 @@ const MANUAL_REASON = "Giảng viên ghi có mặt";
 const todayVN = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
 const isFutureSession = session => !!session && session.date > todayVN();
 const mmss = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+// Lọc bảng điểm danh theo tên, email hoặc MSSV (không dấu, không phân biệt hoa thường)
+const fold = value => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[đĐ]/g, "d").toLowerCase();
 const el = (tag, cls, text) => { const node = document.createElement(tag); if (cls) node.className = cls; if (text != null) node.textContent = text; return node; };
 let reasonDialogReady = false;
 let reasonDialogResolve = null;
@@ -450,10 +452,6 @@ export function startAttendanceAdmin(user, classIds = null) {
     if (sessionSelect.dataset.key !== sessionKey) sessionSelect.dataset.key = sessionKey;
   }
 
-  // Lọc bảng theo tên, email hoặc MSSV (không dấu, không phân biệt hoa thường)
-  const fold = value => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[đĐ]/g, "d").toLowerCase();
-  $("attendanceSearch").addEventListener("input", () => renderRecords());
-
   function renderRecords() {
     const tbody = $("attendanceRows");
     const records = classRecords.filter(record => watchedSessionIds.includes(record.sessionId));
@@ -663,6 +661,7 @@ export function startAttendanceAdmin(user, classIds = null) {
     renderHistory();
   }, { signal });
   sessionSelect.addEventListener("change", () => { sessionPicked = true; renderCurrent(); renderHistory(); }, { signal });
+  $("attendanceSearch").addEventListener("input", () => renderRecords(), { signal });
   $("attendanceStart").addEventListener("click", startSession, { signal });
   $("attendanceEnd").addEventListener("click", endSession, { signal });
   $("attendanceQrOpen").addEventListener("click", openFullscreenQr, { signal });
