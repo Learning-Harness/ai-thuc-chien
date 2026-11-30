@@ -47,8 +47,8 @@ npm run dev         # Vite; ở dev, client gọi http://<host>:8790
 - **Node:** `~/.local/node`
 - **Dữ liệu:** `data/data.db`; bản sao lưu mỗi giờ ở `backups/` (giữ 72 bản)
 - **Service:** `systemctl --user {status,restart} ai-thuc-chien-backend`, log xem bằng `journalctl --user -u ai-thuc-chien-backend`
-- **URL công khai:** Tailscale Funnel `https://anuni-server.tailf1491f.ts.net` → `127.0.0.1:8787`
-- **Client:** build với `VITE_API_URL=https://anuni-server.tailf1491f.ts.net`
+- **URL công khai:** `https://aithucchien.recafe.site` qua Cloudflare Tunnel (service `cloudflared` của user, cấu hình `~/.cloudflared/config.yml`) → `127.0.0.1:8787`
+- **Client:** `.env.production` đặt `VITE_API_URL=https://aithucchien.recafe.site`; `npm run dev:prod-api` dùng Vite local + đăng nhập Google thật + backend này (ghi vào dữ liệu thật)
 
 Biến môi trường của server:
 
