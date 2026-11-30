@@ -136,6 +136,7 @@
 /* Tab Mở phiên: điều khiển, QR và bảng sinh viên trong một khối, không lồng khung */
 #attendanceRunView #attendanceErr:empty { display: none; }
 .attendance-records-meta { margin: 16px 0 8px; font-size: .88rem; }
+.attendance-search { display: block; width: min(100%, 360px); margin: 0 0 10px; }
 .attendance-tools { flex-wrap: nowrap; }
 .attendance-tools > .sm:first-of-type { flex: 0 1 260px; min-width: 0; }
 .attendance-tools > .sm:nth-of-type(2) { flex: 1 1 auto; min-width: 0; }
@@ -159,3 +160,8 @@
 #joinClassChoices label:has(input:checked) { border-color: var(--orange); background: #fff4ec; }
 #joinClassChoices input { accent-color: var(--orange); }
 .join-class[aria-invalid="true"] #joinClassChoices label { border-color: var(--err); }
+
+/* /lich mở từ QR khi chưa đăng nhập */
+.login-qr-notice { margin: 4px auto 14px; padding: 10px 14px; max-width: 420px; border-radius: 12px; background: var(--orange-soft); color: var(--orange-deep); font-weight: 600; }
+/* Nhiều lớp mở điểm danh cùng lúc: mỗi lớp một dòng */
+#studentAttendanceInfo, #studentAttendanceResult { white-space: pre-line; }

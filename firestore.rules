@@ -170,12 +170,15 @@ service cloud.firestore {
         && (d.accuracyMeters == null || ((d.accuracyMeters is int || d.accuracyMeters is float) && d.accuracyMeters >= 0 && d.accuracyMeters <= 10000));
     }
 
+    // QR/mã đang hiệu lực của phiên thuộc lớp d.classId. Sinh viên học xen kẽ được điểm danh phiên của cả lớp khác
+    // (mỗi lớp một mã riêng); bản ghi mang classId của phiên, nên giảng viên lớp đó thấy và duyệt được.
     function validCurrentAttendanceQr(d) {
       let sessionPath = /databases/$(database)/documents/attendanceSessions/$(d.sessionId);
       let currentPath = /databases/$(database)/documents/attendance/current;
-      let classCurrentPath = /databases/$(database)/documents/attendanceCurrent/$(myStudentClass());
-      return exists(sessionPath)
-        && get(sessionPath).data.classId == myStudentClass()
+      let classCurrentPath = /databases/$(database)/documents/attendanceCurrent/$(d.classId);
+      return d.classId is string
+        && exists(sessionPath)
+        && get(sessionPath).data.classId == d.classId
         && ((exists(classCurrentPath)
             && get(classCurrentPath).data.active == true
             && get(classCurrentPath).data.sessionId == d.sessionId
@@ -185,7 +188,7 @@ service cloud.firestore {
             && exists(currentPath)
             && get(currentPath).data.active == true
             && get(currentPath).data.sessionId == d.sessionId
-            && get(currentPath).data.classId == myStudentClass()
+            && get(currentPath).data.classId == d.classId
             && get(currentPath).data.currentToken == d.token
             && get(currentPath).data.tokenExpiresAt > request.time));
     }
@@ -247,7 +250,8 @@ service cloud.firestore {
     }
 
     match /attendanceCurrent/{classId} {
-      allow get: if isAdmin() || (isListed() && classId == myStudentClass()) || isTeacherOf(classId);
+      // Sinh viên đọc phiên đang mở của mọi lớp (học xen kẽ 2 lớp), nhưng vẫn phải có mã đúng của lớp đó mới điểm danh được
+      allow get: if isAdmin() || isListed() || isTeacherOf(classId);
       allow list: if isAdmin();
       allow create, update: if isAdmin() || (isTeacherOf(classId) && request.resource.data.classId == classId);
       allow delete: if isAdmin();
@@ -277,7 +281,6 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['sessionId', 'classId', 'studentEmail', 'studentName', 'status', 'gpsResult', 'accuracyMeters', 'token', 'submittedAt', 'attemptCount'])
         && request.resource.data.keys().hasAll(['sessionId', 'classId', 'studentEmail', 'studentName', 'status', 'gpsResult', 'accuracyMeters', 'token', 'submittedAt', 'attemptCount'])
         && request.resource.data.sessionId is string
-        && request.resource.data.classId == myStudentClass()
         && request.resource.data.studentEmail == myEmail()
         && request.resource.data.studentName is string && request.resource.data.studentName.size() <= 120
         && request.resource.data.status in ['present', 'rejected']
@@ -299,7 +302,7 @@ service cloud.firestore {
           && request.resource.data.attemptCount == resource.data.attemptCount + 1
           && request.resource.data.attemptCount <= 50
           && request.resource.data.sessionId == resource.data.sessionId
-          && request.resource.data.classId == myStudentClass()
+          && request.resource.data.classId == resource.data.classId
           && request.resource.data.studentEmail == myEmail()
           && request.resource.data.status in ['present', 'rejected']
           && validAttendanceResult(request.resource.data)

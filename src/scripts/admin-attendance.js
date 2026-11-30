@@ -16,6 +16,8 @@ const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_ACCESS_TOKEN;
 const DEFAULT_FPT_HCM_CENTER = { latitude: 10.84142, longitude: 106.81004 };
 // Phiên mở tối đa 15 phút rồi tự kết thúc (trang admin/giảng viên đang mở sẽ đóng phiên khi hết giờ)
 const SESSION_MINUTES = 15;
+// Lý do lưu kèm khi giảng viên bấm "Có mặt" (rules yêu cầu có lý do; không bắt giảng viên gõ)
+const MANUAL_REASON = "Giảng viên ghi có mặt";
 // Ngày hôm nay theo giờ Việt Nam (YYYY-MM-DD); buổi có ngày sau hôm nay chưa cho mở phiên hay điểm danh tay
 const todayVN = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
 const isFutureSession = session => !!session && session.date > todayVN();
@@ -269,7 +271,7 @@ export function startAttendanceAdmin(user, classIds = null) {
     $("attendanceQr").removeAttribute("src");
     $("attendanceQrFullscreen").removeAttribute("src");
     try {
-      const dataUrl = await QRCode.toDataURL(attendanceQrPayload(sessionId, token), { width: 640, margin: 3, errorCorrectionLevel: "H" });
+      const dataUrl = await QRCode.toDataURL(attendanceQrPayload(sessionId, token), { width: 640, margin: 3, errorCorrectionLevel: "M" });
       if (version !== qrRenderVersion || current?.sessionId !== sessionId || current?.currentToken !== token) return;
       qrDataUrl = dataUrl;
       $("attendanceQr").src = dataUrl;
@@ -448,10 +450,18 @@ export function startAttendanceAdmin(user, classIds = null) {
     if (sessionSelect.dataset.key !== sessionKey) sessionSelect.dataset.key = sessionKey;
   }
 
+  // Lọc bảng theo tên, email hoặc MSSV (không dấu, không phân biệt hoa thường)
+  const fold = value => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[đĐ]/g, "d").toLowerCase();
+  $("attendanceSearch").addEventListener("input", () => renderRecords());
+
   function renderRecords() {
     const tbody = $("attendanceRows");
     const records = classRecords.filter(record => watchedSessionIds.includes(record.sessionId));
-    const shown = [...bestRecordByStudent(records).values()];
+    const query = fold($("attendanceSearch").value.trim());
+    const studentByEmail = new Map(classStudents.map(student => [String(student.email || student.id).toLowerCase(), student]));
+    const matches = (name, email) => !query || fold(`${name} ${email} ${studentByEmail.get(String(email || "").toLowerCase())?.studentId || ""}`).includes(query);
+    const allShown = [...bestRecordByStudent(records).values()];
+    const shown = allShown.filter(record => matches(record.studentName, record.studentEmail));
     tbody.replaceChildren(...shown.map(record => {
       const tr = document.createElement("tr");
       const outcome = record.retryAllowed
@@ -476,17 +486,17 @@ export function startAttendanceAdmin(user, classIds = null) {
       const sessionIsActive = current?.active === true && current.sessionId === record.sessionId;
       // Bản ghi của lần mở trước trong khi buổi đã được mở lại: sinh viên chỉ cần quét QR của phiên mới
       const reopened = current?.active === true && !sessionIsActive && watchedSessionIds.includes(current.sessionId);
-      if (reopened && record.status === "rejected") {
-        const retry = el("button", "btn btn-ghost btn-sm", "Sinh viên quét lại trong phiên mới");
+      // Bấm "Có mặt" là ghi luôn, không cần mở phiên (sinh viên bị từ chối GPS hoặc đã bị đánh dấu vắng)
+      if (record.status === "rejected") {
+        const present = el("button", "btn btn-primary btn-sm", "Có mặt");
+        present.type = "button";
+        present.addEventListener("click", () => markPresent(record, present));
+        action.append(present);
+      }
+      if (!reopened && sessionIsActive && ["rejected", "excused"].includes(record.status)) {
+        const retry = el("button", "btn btn-ghost btn-sm", record.retryAllowed ? "Đã cho phép · chờ quét" : "Cho quét lại");
         retry.type = "button";
-        retry.disabled = true;
-        action.append(retry);
-      } else if (!reopened && ["rejected", "excused"].includes(record.status)) {
-        const retry = el("button", "btn btn-primary btn-sm", record.retryAllowed
-          ? "Đã cho phép · chờ quét"
-          : sessionIsActive ? "Cho điểm danh lại" : "Mở phiên để điểm danh lại");
-        retry.type = "button";
-        retry.disabled = !!record.retryAllowed || !sessionIsActive;
+        retry.disabled = !!record.retryAllowed;
         retry.addEventListener("click", () => grantRetry(record, retry));
         action.append(retry);
       }
@@ -497,9 +507,10 @@ export function startAttendanceAdmin(user, classIds = null) {
       tr.append(action);
       return tr;
     }));
-    const recorded = new Set(shown.map(record => String(record.studentEmail || "").toLowerCase()));
+    const recorded = new Set(allShown.map(record => String(record.studentEmail || "").toLowerCase()));
     const missing = classStudents
       .filter(student => !recorded.has(String(student.email || student.id).toLowerCase()))
+      .filter(student => matches(student.name, student.email || student.id))
       .sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "vi"));
     const target = manualTargetSession();
     tbody.append(...missing.map(student => {
@@ -508,8 +519,9 @@ export function startAttendanceAdmin(user, classIds = null) {
       [student.name || "—", student.email || student.id].forEach(value => tr.append(el("td", null, value)));
       tr.append(el("td", "muted", "Chưa điểm danh"), el("td", null, "—"), el("td", null, "—"));
       const action = el("td");
-      const button = el("button", "btn btn-ghost btn-sm", "Điểm danh tay");
+      const button = el("button", "btn btn-primary btn-sm", "Có mặt");
       button.type = "button";
+      button.title = "Ghi có mặt ngay (điểm danh tay, không cần mở phiên)";
       button.disabled = !target;
       button.addEventListener("click", () => markManual(student, button));
       action.append(button);
@@ -517,7 +529,7 @@ export function startAttendanceAdmin(user, classIds = null) {
       return tr;
     }));
     if (!shown.length && !missing.length) {
-      const tr = document.createElement("tr"), td = el("td", "muted", "Lớp chưa có sinh viên.");
+      const tr = document.createElement("tr"), td = el("td", "muted", query ? "Không có sinh viên khớp tìm kiếm." : "Lớp chưa có sinh viên.");
       td.colSpan = 6; tr.append(td); tbody.append(tr);
     }
   }
@@ -536,12 +548,7 @@ export function startAttendanceAdmin(user, classIds = null) {
     const target = manualTargetSession();
     if (!target) return;
     const email = String(student.email || student.id).toLowerCase();
-    const reason = await requestAttendanceReason({
-      title: "Điểm danh tay",
-      description: `Ghi ${student.name || email} là có mặt (không quét QR). Nhập lý do, ví dụ: quên điện thoại, máy không lấy được GPS.`,
-      confirmLabel: "Ghi có mặt"
-    });
-    if (reason == null) return;
+    const reason = MANUAL_REASON;
     button.disabled = true;
     try {
       if (target.needsCreate) {
@@ -562,6 +569,23 @@ export function startAttendanceAdmin(user, classIds = null) {
     } catch (e) {
       button.disabled = false;
       err.textContent = `Không điểm danh tay được: ${e.code || e.message}`;
+    }
+  }
+
+  // Sinh viên đã có bản ghi bị từ chối / vắng: giảng viên xác nhận có mặt ngay, không cần mở phiên hay nhập lý do
+  async function markPresent(record, button) {
+    button.disabled = true;
+    try {
+      await reviewAttendanceRecord(record.id, {
+        status: "present",
+        reviewReason: MANUAL_REASON,
+        reviewedBy: String(user?.email || "").toLowerCase(),
+        retryAllowed: false
+      });
+      err.textContent = `Đã ghi có mặt cho ${record.studentName || record.studentEmail}.`;
+    } catch (e) {
+      button.disabled = false;
+      err.textContent = `Không ghi có mặt được: ${e.code || e.message}`;
     }
   }
 

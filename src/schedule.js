@@ -21,12 +21,16 @@ const showView = id => views.forEach(v => { $(v).hidden = v !== id; });
 let gen = 0;   // tăng mỗi lần đổi tài khoản, để bỏ kết quả của lần tải cũ
 let me = null; // { email, name, studentId, major, term, classId }
 let stopZalo = null;                // ngừng theo dõi schedule/config khi đổi tài khoản
-let stopAttendance = null;
-let stopStudentAttendanceRecord = null;
+// Phiên đang mở của MỌI lớp (sinh viên học xen kẽ điểm danh được cả lớp kia, mỗi lớp một mã riêng)
+let stopCurrents = [];
+const currents = {};                 // classId → phiên đang mở (null nếu không mở)
+const loadedCurrents = new Set();    // lớp đã nhận dữ liệu lần đầu
+const liveRecords = new Map();       // sessionId → bản ghi của mình trong phiên đang mở
+const recordStops = new Map();       // sessionId → ngừng theo dõi bản ghi đó
+// Mở trang từ QR (camera điện thoại): …/lich/?s=<phiên>&t=<mã>. Đăng nhập xong thì tự gửi điểm danh.
+let pendingQr = parseAttendanceQr(location.href);
 let cameraControls = null;
 let cameraOpen = false;
-let attendanceSession = null;
-let attendanceRecord = null;
 let classAttendanceSessions = [];
 let studentAttendanceRecords = [];
 let attendanceSessionsLoaded = false;
@@ -53,19 +57,27 @@ onUserChange(async user => {
   me = null;
   setZalo("");
   if (stopZalo) { stopZalo(); stopZalo = null; }
-  if (stopAttendance) { stopAttendance(); stopAttendance = null; }
-  if (stopStudentAttendanceRecord) { stopStudentAttendanceRecord(); stopStudentAttendanceRecord = null; }
+  stopCurrents.forEach(stop => stop());
+  stopCurrents = [];
+  Object.keys(currents).forEach(key => { delete currents[key]; });
+  loadedCurrents.clear();
+  recordStops.forEach(stop => stop());
+  recordStops.clear();
+  liveRecords.clear();
   if (stopClassAttendanceSessions) { stopClassAttendanceSessions(); stopClassAttendanceSessions = null; }
   if (stopStudentAttendanceRecords) { stopStudentAttendanceRecords(); stopStudentAttendanceRecords = null; }
   stopCamera();
-  attendanceSession = null;
-  attendanceRecord = null;
   classAttendanceSessions = [];
   studentAttendanceRecords = [];
   attendanceSessionsLoaded = false;
   studentAttendanceRecordsLoaded = false;
   $("who").hidden = !user;
-  if (!user) { showView("vLogin"); return; }
+  if (!user) {
+    $("loginQrNotice").hidden = !pendingQr;
+    $("loginTitle").textContent = pendingQr ? "Điểm danh" : "Lịch học";
+    showView("vLogin");
+    return;
+  }
   if (isAdminEmail(user.email) || await isStaffAdmin(user.email)) {
     location.replace("/admin/");
     return;
@@ -178,20 +190,25 @@ function enterMain() {
   renderSessions(CLASSES[me.classId]);
   $("studentAttendance").hidden = !CLASSES[me.classId];
   showView("vMain");
-  if (!stopAttendance && CLASSES[me.classId]) {
+  if (!CLASSES[me.classId] && pendingQr) {
+    pendingQr = null;
+    history.replaceState(null, "", location.pathname);
+  }
+  if (!stopCurrents.length && CLASSES[me.classId]) {
     const my = gen;
-    stopAttendance = watchAttendanceCurrent(me.classId, current => {
+    stopCurrents = Object.keys(CLASSES).map(classId => watchAttendanceCurrent(classId, current => {
       if (my !== gen) return;
-      const previousSessionId = attendanceSession?.sessionId;
-      attendanceSession = current;
-      if (current?.sessionId !== previousSessionId) {
-        attendanceRecord = null;
-        stopStudentAttendanceRecord?.();
-        stopStudentAttendanceRecord = null;
-      }
+      currents[classId] = current?.active && current.sessionId ? current : null;
+      loadedCurrents.add(classId);
+      syncLiveRecords(my);
       renderStudentAttendance();
-      if (current?.sessionId && current.classId === me.classId && !stopStudentAttendanceRecord) watchMyAttendance(current.sessionId, my);
-    }, e => fail(e, "studentAttendanceErr"));
+      processPendingQr();
+    }, e => {
+      if (my !== gen) return;
+      if (classId === me.classId) fail(e, "studentAttendanceErr");
+      loadedCurrents.add(classId);
+      processPendingQr();
+    }));
   }
   if (!stopClassAttendanceSessions && CLASSES[me.classId]) {
     const my = gen;
@@ -230,40 +247,89 @@ function slotRecord(sessionIndex) {
 const canSelfRetry = record => record?.status === "rejected" && !record.reviewReason && !record.retryAllowed;
 let submitting = false;
 
-function renderStudentAttendance() {
-  const matching = attendanceSession?.active && attendanceSession.classId === me?.classId;
-  const retryAllowed = attendanceRecord?.retryAllowed === true || canSelfRetry(attendanceRecord);
-  // Chưa có bản ghi ở lần mở này nhưng đã có mặt ở lần mở trước của cùng buổi: coi như đã điểm danh, không cần quét lại
-  const earlier = matching && !attendanceRecord ? slotRecord(attendanceSession.sessionIndex) : null;
-  const shown = attendanceRecord || (passedAttendance(earlier) ? earlier : null);
-  $("studentAttendanceTitle").textContent = matching ? "Đang mở điểm danh" : "Chưa có phiên điểm danh";
-  $("studentAttendanceInfo").textContent = matching
-    ? `${attendanceSession.topic || "Buổi học"} · ${attendanceSession.date || ""} · ${attendanceSession.from || ""}–${attendanceSession.to || ""} · ${attendanceSession.room || ""}`
-    : "Khi giảng viên bắt đầu phiên, nút quét QR sẽ xuất hiện ở đây.";
-  $("scanAttendanceBtn").hidden = !matching || (!!shown && !retryAllowed) || cameraOpen;
-  $("scanAttendanceBtn").textContent = retryAllowed ? "Quét lại QR" : "Quét QR điểm danh";
-  $("attendanceCodeForm").hidden = !matching || (!!shown && !retryAllowed) || submitting;
-  $("scanAttendanceBtn").disabled = !!shown && !retryAllowed;
-  if (shown) {
-    const outcome = attendanceRecord?.retryAllowed
-      ? "Giảng viên đã cho phép điểm danh lại. Hãy quét QR mới trong lớp."
-      : canSelfRetry(shown)
-        ? "Điểm danh chưa thành công. Hãy quét lại."
+// Phiên đang mở, lớp của mình đứng trước
+const liveSessions = () => Object.values(currents).filter(Boolean)
+  .sort((a, b) => Number(b.classId === me?.classId) - Number(a.classId === me?.classId));
+const expiryOf = live => live?.tokenExpiresAt?.toMillis?.() || 0;
+const recordFor = live => liveRecords.get(live.sessionId) || null;
+// Chưa có bản ghi ở lần mở này nhưng đã có mặt ở lần mở trước của cùng buổi (lớp mình): coi như đã điểm danh
+function shownFor(live) {
+  const record = recordFor(live);
+  const earlier = !record && live.classId === me?.classId ? slotRecord(live.sessionIndex) : null;
+  return record || (passedAttendance(earlier) ? earlier : null);
+}
+const canRetry = live => recordFor(live)?.retryAllowed === true || canSelfRetry(recordFor(live));
+const needsAttendance = live => !shownFor(live) || canRetry(live);
+// Phiên khớp đúng mã QR / token đang hiệu lực
+const matchLive = decoded => liveSessions().find(live => live.sessionId === decoded.sessionId
+  && live.currentToken === decoded.token && expiryOf(live) > Date.now());
+
+function syncLiveRecords(my) {
+  const ids = new Set(liveSessions().map(live => live.sessionId));
+  for (const [id, stop] of recordStops) {
+    if (!ids.has(id)) { stop(); recordStops.delete(id); liveRecords.delete(id); }
+  }
+  for (const id of ids) {
+    if (recordStops.has(id)) continue;
+    recordStops.set(id, watchAttendanceRecord(`${id}_${me.email}`, record => {
+      if (my !== gen || !recordStops.has(id)) return;
+      if (record) liveRecords.set(id, record); else liveRecords.delete(id);
+      renderStudentAttendance();
+    }, e => { if (my === gen) fail(e, "studentAttendanceErr"); }));
+  }
+}
+
+function sessionLine(live, many) {
+  const cls = CLASSES[live.classId];
+  const prefix = many || live.classId !== me?.classId ? `Lớp ${cls?.short || live.classId}${live.classId !== me?.classId ? " (lớp khác)" : ""} · ` : "";
+  return `${prefix}${live.topic || "Buổi học"} · ${live.date || ""} · ${live.from || ""}–${live.to || ""} · ${live.room || ""}`;
+}
+
+function outcomeFor(live) {
+  const shown = shownFor(live);
+  if (!shown) return "";
+  return recordFor(live)?.retryAllowed
+    ? "Giảng viên đã cho phép điểm danh lại. Hãy quét QR mới trong lớp."
+    : canSelfRetry(shown)
+      ? "Điểm danh chưa thành công. Hãy quét lại."
       : passedAttendance(shown)
         ? "Điểm danh thành công."
         : "Bạn hiện không có mặt ở lớp.";
-    $("studentAttendanceResult").textContent = outcome;
-  } else $("studentAttendanceResult").textContent = "";
 }
 
-function watchMyAttendance(sessionId, generation) {
-  const id = `${sessionId}_${me.email}`;
-  stopStudentAttendanceRecord = watchAttendanceRecord(id, record => {
-    if (generation === gen && attendanceSession?.sessionId === sessionId) {
-      attendanceRecord = record;
-      renderStudentAttendance();
-    }
-  }, e => { if (generation === gen) fail(e, "studentAttendanceErr"); });
+function renderStudentAttendance() {
+  const lives = liveSessions();
+  const open = lives.filter(needsAttendance);
+  const many = lives.length > 1;
+  $("studentAttendanceTitle").textContent = lives.length ? "Đang mở điểm danh" : "Chưa có phiên điểm danh";
+  $("studentAttendanceInfo").textContent = lives.length
+    ? lives.map(live => sessionLine(live, many)).join("\n")
+    : "Khi giảng viên bắt đầu phiên, nút quét QR sẽ xuất hiện ở đây.";
+  $("scanAttendanceBtn").hidden = !open.length || cameraOpen;
+  $("scanAttendanceBtn").textContent = open.some(live => recordFor(live)) ? "Quét lại QR" : "Quét QR điểm danh";
+  $("attendanceCodeForm").hidden = !open.length || submitting;
+  $("scanAttendanceBtn").disabled = !open.length;
+  $("studentAttendanceResult").textContent = lives
+    .map(live => { const outcome = outcomeFor(live); return outcome && (many ? `${CLASSES[live.classId]?.short || live.classId}: ${outcome}` : outcome); })
+    .filter(Boolean).join("\n");
+}
+
+// Mở trang bằng link QR: đợi biết phiên đang mở của mọi lớp rồi gửi điểm danh một lần, sau đó bỏ tham số khỏi URL
+function processPendingQr() {
+  if (!pendingQr || !me || loadedCurrents.size < Object.keys(CLASSES).length) return;
+  const decoded = pendingQr;
+  pendingQr = null;
+  history.replaceState(null, "", location.pathname);
+  $("studentAttendance").scrollIntoView({ block: "center" });
+  const sameSession = liveSessions().find(live => live.sessionId === decoded.sessionId);
+  if (!sameSession) { $("studentAttendanceErr").textContent = "Phiên điểm danh của mã QR này đã kết thúc."; return; }
+  if (!needsAttendance(sameSession)) return;
+  const live = matchLive(decoded);
+  if (!live) {
+    $("studentAttendanceErr").textContent = "Mã QR vừa đổi trong lúc bạn đăng nhập. Hãy quét lại mã trên màn hình hoặc nhập mã 4 ký tự.";
+    return;
+  }
+  submitAttendance(decoded, live);
 }
 
 function stopCamera() {
@@ -280,25 +346,26 @@ async function handleAttendanceQr(raw) {
   if (!cameraOpen) return;
   const decoded = parseAttendanceQr(raw);
   if (!decoded) { $("studentAttendanceErr").textContent = "Mã QR không hợp lệ. Quét mã đang hiển thị trong lớp."; return; }
-  const live = attendanceSession;
-  const expiry = live?.tokenExpiresAt?.toMillis?.() || 0;
-  if (!live?.active || live.classId !== me.classId || live.sessionId !== decoded.sessionId || live.currentToken !== decoded.token || expiry <= Date.now()) {
-    $("studentAttendanceErr").textContent = "Mã đã hết hạn hoặc không thuộc phiên lớp của bạn. Hãy quét mã mới trên màn hình lớp.";
+  const live = matchLive(decoded);
+  if (!live) {
+    $("studentAttendanceErr").textContent = "Mã đã hết hạn hoặc phiên điểm danh đã kết thúc. Hãy quét mã mới trên màn hình lớp.";
     return;
   }
   stopCamera();
-  await submitAttendance(decoded);
+  if (!needsAttendance(live)) { $("studentAttendanceErr").textContent = "Bạn đã điểm danh buổi này."; return; }
+  await submitAttendance(decoded, live);
 }
 
 // Gửi điểm danh cho QR đã quét hoặc mã 4 ký tự (cả hai đều mang token đang hiệu lực); chặn gửi trùng
-async function submitAttendance(decoded) {
+async function submitAttendance(decoded, live) {
   if (submitting) return;
   submitting = true;
-  try { await sendAttendance(decoded); }
+  try { await sendAttendance(decoded, live); }
   finally { submitting = false; renderStudentAttendance(); }
 }
 
-async function sendAttendance(decoded) {
+async function sendAttendance(decoded, live) {
+  const attendanceRecord = recordFor(live);
   $("scanAttendanceBtn").hidden = true;
   $("scanAttendanceBtn").disabled = true;
   $("attendanceCodeForm").hidden = true;
@@ -322,7 +389,7 @@ async function sendAttendance(decoded) {
     const id = `${decoded.sessionId}_${me.email}`;
     const submission = {
       sessionId: decoded.sessionId,
-      classId: me.classId,
+      classId: live.classId,
       studentEmail: me.email,
       studentName: me.name,
       status,
@@ -334,10 +401,10 @@ async function sendAttendance(decoded) {
       const attemptCount = (Number(attendanceRecord.attemptCount) || 1) + 1;
       await refreshCurrentUserToken();
       await retryAttendanceRecord(id, { ...submission, attemptCount, retryAllowed: false });
-      attendanceRecord = { ...attendanceRecord, ...submission, attemptCount, status, retryAllowed: false, submittedAt: new Date() };
+      liveRecords.set(live.sessionId, { ...attendanceRecord, ...submission, attemptCount, status, retryAllowed: false, submittedAt: new Date() });
     } else {
       await saveAttendanceRecord(id, submission);
-      attendanceRecord = { id, ...submission, attemptCount: 1, status, submittedAt: new Date() };
+      liveRecords.set(live.sessionId, { id, ...submission, attemptCount: 1, status, submittedAt: new Date() });
     }
     renderStudentAttendance();
     $("studentAttendanceErr").textContent = "";
@@ -362,19 +429,16 @@ $("attendanceCodeForm").addEventListener("submit", async e => {
   e.preventDefault();
   const code = $("attendanceCodeInput").value.trim().toUpperCase();
   if (code.length !== 4) { $("studentAttendanceErr").textContent = "Mã gồm 4 ký tự (chữ số 0–9 và chữ A–F)."; return; }
-  const live = attendanceSession;
-  const expiry = live?.tokenExpiresAt?.toMillis?.() || 0;
-  if (!live?.active || live.classId !== me?.classId || !live.currentToken || expiry <= Date.now()) {
-    $("studentAttendanceErr").textContent = "Phiên điểm danh của lớp đang không mở hoặc mã vừa đổi. Hãy nhập mã mới trên màn hình.";
-    return;
-  }
-  if (attendanceCode(live.currentToken) !== code) {
+  // Mỗi lớp một mã riêng: mã khớp phiên đang mở của lớp nào thì điểm danh lớp đó
+  const live = liveSessions().find(item => item.currentToken && expiryOf(item) > Date.now() && attendanceCode(item.currentToken) === code);
+  if (!live) {
     $("studentAttendanceErr").textContent = "Mã không đúng hoặc đã đổi. Hãy nhập mã đang hiển thị trên màn hình lớp.";
     return;
   }
   $("attendanceCodeInput").value = "";
   if (cameraOpen) stopCamera();
-  await submitAttendance({ sessionId: live.sessionId, token: live.currentToken });
+  if (!needsAttendance(live)) { $("studentAttendanceErr").textContent = "Bạn đã điểm danh buổi này."; return; }
+  await submitAttendance({ sessionId: live.sessionId, token: live.currentToken }, live);
 });
 
 $("scanAttendanceBtn").addEventListener("click", async () => {
