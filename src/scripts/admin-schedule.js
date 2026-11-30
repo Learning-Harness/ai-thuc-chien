@@ -118,6 +118,8 @@ function renderStudents() {
       [s.term ? "Kỳ " + s.term : "—", "mono"], [classOf(s)?.short || "Chưa xếp lớp", classOf(s) ? "" : "miss"]
     ];
     cells.forEach(([v, cls]) => tr.append(el("td", cls || "", v || "—")));
+    // Không đăng ký nhưng đi học, tự vào lớp trên /lich: đánh dấu để admin rà lại
+    if (s.selfJoined) tr.cells[tr.cells.length - cells.length + 1].append(" ", el("span", "chip chip-warn", "Tự vào lớp"));
     const act = el("td", "cell-act");
     [["edit", "Sửa"], ["del", "Xoá"]].forEach(([kind, label]) => {
       const b = el("button", `btn btn-link ${kind}`, label);
@@ -133,7 +135,7 @@ function renderStudents() {
   const withSid = students.filter(s => s.studentId).length;
   const n = classCounts();
   $("stuSummary").textContent = students.length
-    ? `${students.length} sinh viên · ${withSid} có MSSV · ${Object.entries(CLASSES).map(([id, c]) => `${n[id]} ${c.short}`).join(" · ")} · ${n.none} chưa xếp lớp`
+    ? `${students.length} sinh viên${students.some(s => s.selfJoined) ? ` (${students.filter(s => s.selfJoined).length} tự vào lớp)` : ""} · ${withSid} có MSSV · ${Object.entries(CLASSES).map(([id, c]) => `${n[id]} ${c.short}`).join(" · ")} · ${n.none} chưa xếp lớp`
     : "Chưa có sinh viên nào. Nhập danh sách từ Google Sheet bên dưới.";
   renderBulk(list);
   $("stuEmpty").hidden = list.length > 0;

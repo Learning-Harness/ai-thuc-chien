@@ -151,3 +151,11 @@
 .attendance-code-row { display: flex; gap: 8px; }
 .attendance-code-row input { width: 9ch; min-width: 0; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); font: 700 1.1rem var(--f-mono); letter-spacing: .25em; text-transform: uppercase; }
 .attendance-code-row input:focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; }
+/* /lich: chọn lớp khi sinh viên chưa có tên tự tham gia */
+.join-class { display: grid; gap: 8px; margin: 4px 0 0; padding: 0; border: 0; text-align: left; }
+.join-class legend { margin-bottom: 6px; padding: 0; }
+#joinClassChoices { display: grid; gap: 8px; }
+#joinClassChoices label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: #fff; color: var(--ink); font-weight: 500; cursor: pointer; }
+#joinClassChoices label:has(input:checked) { border-color: var(--orange); background: #fff4ec; }
+#joinClassChoices input { accent-color: var(--orange); }
+.join-class[aria-invalid="true"] #joinClassChoices label { border-color: var(--err); }

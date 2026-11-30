@@ -160,6 +160,9 @@ export const attendanceExpiry = (milliseconds) => Timestamp.fromMillis(milliseco
 
 // Sinh viên chỉ được sửa đúng trường studentId, và chỉ khi đang trống (xem firestore.rules)
 // Sinh viên tự kiểm tra và sửa thông tin của mình; infoConfirmedAt đánh dấu đã kiểm tra
+// Sinh viên không đăng ký nhưng đi học tự vào lớp (/lich); firestore.rules chỉ cho tạo doc của chính mình
+export const joinClass = (email, info) => setDoc(doc(db, "students", email), { ...info, email, selfJoined: true, infoConfirmedAt: serverTimestamp(), createdAt: serverTimestamp() });
+
 export const updateStudentInfo = (email, info) => updateDoc(doc(db, "students", email), { ...info, infoConfirmedAt: serverTimestamp() });
 
 // ops: [{ path, data }], data = null là xoá. Chia lô vì một batch tối đa 500 thao tác.

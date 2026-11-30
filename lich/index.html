@@ -41,13 +41,16 @@
 
   <section class="card center" id="vMissing" hidden>
     <h1>Email chưa có trong danh sách</h1>
-    <p class="muted">Tài khoản <b id="missingMail"></b> không có trong danh sách lớp. Hãy đăng nhập đúng email bạn đã dùng khi đăng ký, hoặc liên hệ ban tổ chức.</p>
-    <button class="btn btn-primary" type="button" id="switchBtn">Đăng nhập tài khoản khác</button>
+    <p class="muted">Tài khoản <b id="missingMail"></b> không có trong danh sách lớp. Nếu bạn đã đăng ký bằng email khác, hãy đăng nhập lại email đó. Nếu chưa đăng ký mà đang đi học, bấm <b>Tham gia lớp</b> để điền thông tin và chọn lớp.</p>
+    <div class="info-actions">
+      <button class="btn btn-ghost" type="button" id="switchBtn">Đăng nhập tài khoản khác</button>
+      <button class="btn btn-primary" type="button" id="joinBtn">Tham gia lớp</button>
+    </div>
   </section>
 
   <section class="card center" id="vSid" hidden>
-    <h1>Kiểm tra thông tin</h1>
-    <p class="muted">Xem lại thông tin bạn đã đăng ký, sửa nếu chưa đúng rồi bấm Lưu.</p>
+    <h1 id="infoTitle">Kiểm tra thông tin</h1>
+    <p class="muted" id="infoLead">Xem lại thông tin bạn đã đăng ký, sửa nếu chưa đúng rồi bấm Lưu.</p>
     <form class="info-form" id="sidForm" novalidate>
       <label class="fld">Email <input id="infoEmail" type="email" readonly tabindex="-1"></label>
       <label class="fld">Họ tên <input id="infoName" type="text" autocomplete="name" maxlength="80"></label>
@@ -56,6 +59,7 @@
         <label class="fld">Ngành <select id="infoMajor" data-placeholder><option value="">Chọn ngành</option></select></label>
         <label class="fld">Kỳ <select id="infoTerm" data-placeholder><option value="">Chọn kỳ</option></select></label>
       </div>
+      <fieldset class="fld join-class" id="joinClassBox" hidden><legend>Lớp bạn đang học</legend><div id="joinClassChoices"></div></fieldset>
       <p class="err" id="sidErr" role="alert"></p>
       <div class="info-actions">
         <button class="btn btn-ghost" type="button" id="infoBack" hidden>Quay lại</button>

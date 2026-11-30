@@ -119,7 +119,17 @@ service cloud.firestore {
       allow get: if isAdmin() || (signedIn() && myEmail() == email);
       // Giảng viên đọc danh sách lớp mình (truy vấn phải lọc classId == lớp đó)
       allow list: if isAdmin() || isTeacherOf(resource.data.classId);
-      allow create, delete: if isAdmin();
+      allow delete: if isAdmin();
+      // Sinh viên chưa có trong danh sách (không đăng ký nhưng đi học) tự vào lớp trên /lich:
+      // chỉ tạo doc của chính mình, đủ thông tin hợp lệ, chọn một trong hai lớp, đánh dấu selfJoined để admin rà lại
+      allow create: if isAdmin() || (signedIn() && myEmail() == email
+        && request.resource.data.keys().hasOnly(['name', 'email', 'studentId', 'major', 'term', 'classId', 'selfJoined', 'infoConfirmedAt', 'createdAt'])
+        && request.resource.data.keys().hasAll(['name', 'email', 'studentId', 'major', 'term', 'classId', 'selfJoined', 'infoConfirmedAt', 'createdAt'])
+        && request.resource.data.email == email
+        && changedOk(request.resource.data, request.resource.data.keys())
+        && request.resource.data.classId in ['modern', 'harness']
+        && request.resource.data.selfJoined == true
+        && request.resource.data.createdAt == request.time);
       // Sinh viên tự kiểm tra và sửa thông tin của mình (trang /lich, bước Kiểm tra thông tin).
       // Chỉ kiểm tra trường nào thực sự đổi, để dữ liệu cũ (vd. ngành trống) không chặn việc sửa trường khác.
       allow update: if isAdmin() || (signedIn() && myEmail() == email

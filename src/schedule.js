@@ -1,6 +1,6 @@
 // Trang /lich: sinh viên trong danh sách đăng nhập Google, kiểm tra lại thông tin, rồi xem lịch học chính thức
 // của lớp mình (admin xếp lớp vào students/{email}.classId, lịch từng lớp nằm trong course.js). Quyền do firestore.rules kiểm soát.
-import { signInWithGoogle, signInWithDemoRole, signOutUser, onUserChange, readDocument, watchDocument, updateStudentInfo, refreshCurrentUserToken } from "./lib/firebase.js";
+import { signInWithGoogle, signInWithDemoRole, signOutUser, onUserChange, readDocument, watchDocument, updateStudentInfo, joinClass, refreshCurrentUserToken } from "./lib/firebase.js";
 import { MAJORS } from "./lib/majors.js";
 import { enhanceSelects } from "./components/dropdown.js";
 import { createClawdWalker } from "./components/clawd-walker.js";
@@ -77,7 +77,13 @@ onUserChange(async user => {
   try {
     const stu = await readDocument(`students/${email}`);
     if (my !== gen) return;
-    if (!stu) { $("missingMail").textContent = user.email; showView("vMissing"); return; }
+    if (!stu) {
+      // Chưa đăng ký nhưng đi học: cho tự điền thông tin và chọn lớp (nút Tham gia lớp)
+      me = { email, name: user.displayName || "", studentId: "", major: "", term: "", classId: "" };
+      $("missingMail").textContent = user.email;
+      showView("vMissing");
+      return;
+    }
     me = { email, name: stu.name || user.displayName || "", studentId: stu.studentId || "", major: stu.major || "", term: stu.term || "", classId: stu.classId || "" };
     // Lần đầu vào: kiểm tra lại thông tin đăng ký trước khi xem lịch
     if (stu.infoConfirmedAt && me.studentId) enterMain(); else askInfo(false);
@@ -93,7 +99,26 @@ Object.entries(MAJORS).forEach(([code, name]) => $("infoMajor").append(new Optio
 for (let t = 1; t <= 9; t++) $("infoTerm").append(new Option("Kỳ " + t, String(t)));
 enhanceSelects($("vSid"));
 
-function askInfo(canGoBack) {
+// joining: sinh viên chưa có trong danh sách tự vào lớp (thêm bước chọn lớp, tạo doc students của mình)
+let joining = false;
+$("joinClassChoices").replaceChildren(...Object.entries(CLASSES).map(([id, c]) => {
+  const label = document.createElement("label");
+  const radio = Object.assign(document.createElement("input"), { type: "radio", name: "joinClass", value: id });
+  const first = c.sessions[0];
+  label.append(radio, " ", Object.assign(document.createElement("b"), { textContent: c.name }),
+    Object.assign(document.createElement("small"), { className: "muted", textContent: first ? ` · Buổi 1 tại ${first.room}` : "" }));
+  return label;
+}));
+
+function askInfo(canGoBack, join = false) {
+  joining = join;
+  $("infoTitle").textContent = join ? "Tham gia lớp" : "Kiểm tra thông tin";
+  $("infoLead").textContent = join
+    ? "Điền thông tin và chọn đúng lớp bạn đang ngồi học. Sau khi vào lớp bạn điểm danh như các bạn khác; lớp đã chọn chỉ ban tổ chức đổi được."
+    : "Xem lại thông tin bạn đã đăng ký, sửa nếu chưa đúng rồi bấm Lưu.";
+  $("joinClassBox").hidden = !join;
+  $("sidBtn").textContent = join ? "Vào lớp" : "Lưu thông tin";
+  document.querySelectorAll("input[name=joinClass]").forEach(r => { r.checked = false; });
   $("infoEmail").value = me.email;
   $("infoName").value = me.name;
   $("sidInput").value = me.studentId;
@@ -111,27 +136,30 @@ function infoProblem(v) {
   if (!SID_RE.test(v.studentId)) return ["sidInput", "MSSV gồm 2 chữ cái và 6 chữ số, ví dụ SE123456."];
   if (!MAJORS[v.major]) return ["infoMajor", "Chọn ngành."];
   if (!/^[1-9]$/.test(v.term)) return ["infoTerm", "Chọn kỳ."];
+  if (joining && !CLASSES[v.classId]) return ["joinClassBox", "Chọn lớp bạn đang học."];
   return null;
 }
 
 $("sidForm").addEventListener("submit", async e => {
   e.preventDefault();
   const v = { name: $("infoName").value.trim().replace(/\s+/g, " "), studentId: cleanSid($("sidInput").value), major: $("infoMajor").value, term: $("infoTerm").value };
+  if (joining) v.classId = document.querySelector("input[name=joinClass]:checked")?.value || "";
   const problem = infoProblem(v);
   $("sidForm").querySelectorAll("[aria-invalid]").forEach(x => x.removeAttribute("aria-invalid"));
   if (problem) {
     const [id, msg] = problem;
     $("sidErr").textContent = msg;
     $(id).setAttribute("aria-invalid", "true");
-    $(id).focus();
+    (id === "joinClassBox" ? document.querySelector("input[name=joinClass]") : $(id)).focus();
     return;
   }
   $("sidBtn").disabled = true;
   const my = gen;
   try {
-    await updateStudentInfo(me.email, v);
+    if (joining) await joinClass(me.email, v); else await updateStudentInfo(me.email, v);
     if (my !== gen) return;
     Object.assign(me, v);
+    joining = false;
     enterMain();
   } catch (err) {
     fail(err, "sidErr");
@@ -139,7 +167,8 @@ $("sidForm").addEventListener("submit", async e => {
     $("sidBtn").disabled = false;
   }
 });
-$("infoBack").addEventListener("click", () => showView("vMain"));
+$("infoBack").addEventListener("click", () => showView(joining ? "vMissing" : "vMain"));
+$("joinBtn").addEventListener("click", () => askInfo(true, true));
 $("infoEdit").addEventListener("click", () => askInfo(true));
 
 function enterMain() {
