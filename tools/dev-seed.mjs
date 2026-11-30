@@ -13,6 +13,7 @@ import {
   signOut,
 } from "firebase/auth";
 import { CLASSES } from "../src/scripts/course.js";
+import { openStore } from "../server/store.js";
 import { firebaseConfig as webFirebaseConfig } from "../src/lib/firebase-config.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -20,31 +21,20 @@ const projectConfig = JSON.parse(await readFile(path.join(root, ".firebaserc"), 
 const configFile = process.argv[2] || "firebase.json";
 const firebaseConfig = JSON.parse(await readFile(path.resolve(root, configFile), "utf8"));
 const projectId = projectConfig.projects?.default;
-const emulatorHost = firebaseConfig.emulators?.firestore?.host;
-const emulatorPort = firebaseConfig.emulators?.firestore?.port;
 const authHost = firebaseConfig.emulators?.auth?.host;
 const authPort = firebaseConfig.emulators?.auth?.port;
-const databaseId = firebaseConfig.firestore?.database || "(default)";
+const dbFile = process.env.DB_FILE || path.join(root, "server", "data", "dev.db");
 const localInterfaceAddresses = new Set(Object.values(networkInterfaces()).flatMap(items =>
   (items || []).filter(item => item.family === "IPv4" && !item.internal).map(item => item.address)
 ));
 const isLocalEmulatorHost = host => host === "localhost" || host === "::1"
   || isIP(host) === 4 && (host.startsWith("127.") || localInterfaceAddresses.has(host));
 
-if (!projectId || !emulatorHost || !emulatorPort) {
-  throw new Error("Missing Firebase project or Firestore emulator configuration.");
-}
-if (!isLocalEmulatorHost(emulatorHost)) {
-  throw new Error("Refusing to seed anywhere except a loopback or local-interface Firestore emulator.");
-}
-if (!isLocalEmulatorHost(authHost)) {
-  throw new Error("Refusing to seed anywhere except a loopback or local-interface Auth emulator.");
-}
+if (!projectId || !authHost || !authPort) throw new Error("Missing Firebase project or Auth emulator configuration.");
+if (!isLocalEmulatorHost(authHost)) throw new Error("Refusing to seed anywhere except a loopback or local-interface Auth emulator.");
+if (path.basename(dbFile) === "data.db") throw new Error("Refusing to seed the production database file name (data.db); use dev.db.");
 
-const firestoreConnectHost = emulatorHost;
 const authConnectHost = authHost;
-const emulatorHostUrl = firestoreConnectHost.includes(":") ? `[${firestoreConnectHost}]` : firestoreConnectHost;
-const baseUrl = `http://${emulatorHostUrl}:${emulatorPort}/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(databaseId)}/documents`;
 const nowMs = Date.now();
 const now = new Date(nowMs).toISOString();
 const students = [
@@ -74,19 +64,11 @@ const pendingRegistrations = [
   { email: "phong.ly@example.test", name: "Lý Hoàng Phong", studentId: "IS990011", major: "IS", term: "8", lang: "vi" },
 ];
 
-const encode = value => {
-  if (value instanceof Date) return { timestampValue: value.toISOString() };
-  if (typeof value === "string") return { stringValue: value };
-  if (typeof value === "boolean") return { booleanValue: value };
-  if (typeof value === "number") return Number.isInteger(value) ? { integerValue: String(value) } : { doubleValue: value };
-  if (Array.isArray(value)) return { arrayValue: { values: value.map(encode) } };
-  if (value && typeof value === "object") {
-    return { mapValue: { fields: Object.fromEntries(Object.entries(value).map(([key, item]) => [key, encode(item)])) } };
-  }
-  return { nullValue: null };
-};
-
-const toFields = value => Object.fromEntries(Object.entries(value).map(([key, item]) => [key, encode(item)]));
+// Định dạng lưu của backend: thời gian là { __ts: milliseconds }
+const toFields = value => JSON.parse(JSON.stringify(value, function (key, item) {
+  const raw = this[key];
+  return raw instanceof Date ? { __ts: raw.getTime() } : item;
+}));
 const docs = [];
 const registrationRows = [...students, ...pendingRegistrations];
 
@@ -145,6 +127,16 @@ const scheduleSessions = Object.entries(CLASSES).flatMap(([classId, cls]) =>
 
 docs.push(
   {
+    collection: "attendance",
+    id: "config",
+    fields: toFields({ accuracyThresholdMeters: 100, qrRotationSeconds: 60, updatedAt: new Date(now) }),
+  },
+  {
+    collection: "attendance",
+    id: "teachers",
+    fields: toFields({ byEmail: {}, admins: [], names: {}, updatedAt: new Date(now) }),
+  },
+  {
     collection: "schedule",
     id: "config",
     fields: toFields({
@@ -165,10 +157,9 @@ docs.push(
 );
 
 try {
-  await fetch(`http://${emulatorHostUrl}:${emulatorPort}/`, { signal: AbortSignal.timeout(1500) });
   await fetch(`http://${authConnectHost}:${authPort}/`, { signal: AbortSignal.timeout(1500) });
 } catch {
-  throw new Error("Auth or Firestore emulator is not reachable. Start both with npm run emulators first.");
+  throw new Error("Auth emulator is not reachable. Start it with npm run emulators first.");
 }
 
 const demoAccounts = [
@@ -193,19 +184,11 @@ const authEmails = new Set((authAccounts.userInfo || []).map(account => account.
 const missingDemoEmails = demoAccounts.filter(account => !authEmails.has(account.email)).map(account => account.email);
 if (missingDemoEmails.length) throw new Error(`Auth Emulator is missing demo accounts: ${missingDemoEmails.join(", ")}.`);
 
-for (const document of docs) {
-  const url = `${baseUrl}/${encodeURIComponent(document.collection)}/${encodeURIComponent(document.id)}`;
-  const response = await fetch(url, {
-    method: "PATCH",
-    headers: { Authorization: "Bearer owner", "Content-Type": "application/json" },
-    body: JSON.stringify({ fields: document.fields }),
-  });
-  if (!response.ok) {
-    throw new Error(`Emulator write failed (${response.status}) at ${document.collection}/${document.id}.`);
-  }
-}
+const store = openStore(dbFile);
+store.commit(docs.map(d => ({ col: d.collection, id: d.id, data: d.fields })));
+store.close();
 
-console.log(`Seeded ${docs.length} mock Firestore documents.`);
+console.log(`Seeded ${docs.length} mock documents into ${dbFile}.`);
 console.log(`registrations: ${registrationRows.length} email-keyed + 1 legacy UID; students: ${students.length}; availability: ${students.filter((_, i) => i % 3 === 0).length}; schedule/config + schedule/classes.`);
 console.log("Auth Emulator accounts seeded: admin and student demo roles.");
-console.log("All student names, IDs, and example.test emails are synthetic; only loopback or locally bound emulators were written.");
+console.log("All student names, IDs, and example.test emails are synthetic; only the local dev database and Auth emulator were written.");

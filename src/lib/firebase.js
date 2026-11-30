@@ -1,19 +1,22 @@
 import { initializeApp } from "firebase/app";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithCredential, signOut, onAuthStateChanged, connectAuthEmulator } from "firebase/auth";
-import { getFirestore, collection, doc, getDoc, setDoc, updateDoc, writeBatch, query, where, orderBy, onSnapshot, runTransaction, serverTimestamp, Timestamp, connectFirestoreEmulator } from "firebase/firestore";
+import { Timestamp, call, initBackend, listen, serverTimestamp } from "./backend.js";
 import { firebaseConfig } from "./firebase-config.js";
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
-const db = getFirestore(app);
-const registrations = collection(db, "registrations");
 
-// Development luôn dùng emulator để không đọc/ghi nhầm Firebase thật.
+// Development dùng Auth emulator để không đăng nhập nhầm tài khoản thật; dữ liệu nằm ở backend local (npm run server:dev, cổng 8790).
 if (import.meta.env.DEV) {
   const emulatorHost = import.meta.env.VITE_FIREBASE_EMULATOR_HOST || window.location.hostname || "127.0.0.1";
   connectAuthEmulator(auth, `http://${emulatorHost}:9099`, { disableWarnings: true });
-  connectFirestoreEmulator(db, emulatorHost, 8181);
 }
+
+// Dữ liệu đi qua backend riêng (src/lib/backend.js); Firebase chỉ còn lo đăng nhập Google và cấp ID token
+initBackend({
+  token: async (forceRefresh) => { await auth.authStateReady(); return auth.currentUser ? auth.currentUser.getIdToken(forceRefresh) : null; },
+  onUser: cb => onAuthStateChanged(auth, cb),
+});
 
 export async function signInWithGoogle(params = {}) {
   const provider = new GoogleAuthProvider();
@@ -43,16 +46,17 @@ export const refreshCurrentUserToken = () => auth.currentUser?.getIdToken(true);
 
 export const onUserChange = cb => onAuthStateChanged(auth, cb);
 
-export function watchRegistrations(onData, onError) {
-  const q = query(registrations, orderBy("createdAt", "desc"));
-  return onSnapshot(q, snap => onData(snap.docs.map(d => ({ id: d.id, ...d.data() }))), onError);
-}
+const rows = list => list.map(({ id, data }) => ({ id, ...data }));
+const watchQuery = (q, onData, onError) => listen({ query: q }, list => onData(rows(list)), onError);
+const watchDoc = (path, onData, onError) => listen({ doc: path }, onData, onError);
+const writeOne = (path, kind, data) => call("/api/write", { ops: [{ path, kind, data }] });
+
+export const watchRegistrations = (onData, onError) =>
+  watchQuery({ collection: "registrations", orderBy: { field: "createdAt", direction: "desc" } }, onData, onError);
 
 // --- Đăng ký lịch học: students, schedule/config, schedule/classes, availability ---
 
-const rows = snap => snap.docs.map(d => ({ id: d.id, ...d.data() }));
-
-export const watchCollection = (name, onData, onError) => onSnapshot(collection(db, name), snap => onData(rows(snap)), onError);
+export const watchCollection = (name, onData, onError) => watchQuery({ collection: name }, onData, onError);
 
 export const watchAttendanceCurrent = (classId, onData, onError) => {
   let classSession = null, classSessionExists = false, legacySession = null;
@@ -60,13 +64,13 @@ export const watchAttendanceCurrent = (classId, onData, onError) => {
     if (classSessionExists) return onData(classSession);
     onData(legacySession?.classId === classId ? { ...legacySession, _legacyGlobal: true } : null);
   };
-  const stopClassSession = onSnapshot(doc(db, "attendanceCurrent", classId), snap => {
-    classSessionExists = snap.exists();
-    classSession = snap.exists() ? snap.data() : null;
+  const stopClassSession = watchDoc(`attendanceCurrent/${classId}`, data => {
+    classSessionExists = data !== null;
+    classSession = data;
     publish();
   }, onError);
-  const stopLegacySession = onSnapshot(doc(db, "attendance/current"), snap => {
-    legacySession = snap.exists() ? snap.data() : null;
+  const stopLegacySession = watchDoc("attendance/current", data => {
+    legacySession = data;
     publish();
   }, error => {
     // A listed student may not read the legacy global slot while another class is using it.
@@ -77,23 +81,23 @@ export const watchAttendanceCurrent = (classId, onData, onError) => {
 };
 
 export const watchAttendanceRecord = (id, onData, onError) =>
-  onSnapshot(doc(db, "attendanceRecords", id), snap => onData(snap.exists() ? { id, ...snap.data() } : null), onError);
+  watchDoc(`attendanceRecords/${id}`, data => onData(data ? { id, ...data } : null), onError);
 
 export const watchAttendanceSessions = (onData, onError) =>
-  onSnapshot(query(collection(db, "attendanceSessions"), orderBy("startedAt", "desc")), snap => onData(rows(snap)), onError);
+  watchQuery({ collection: "attendanceSessions", orderBy: { field: "startedAt", direction: "desc" } }, onData, onError);
 
 export const watchClassAttendanceSessions = (classId, onData, onError) =>
-  onSnapshot(query(collection(db, "attendanceSessions"), where("classId", "==", classId)), snap => onData(rows(snap)), onError);
+  watchQuery({ collection: "attendanceSessions", where: [["classId", "==", classId]] }, onData, onError);
 
 export const watchStudentAttendanceRecords = (classId, email, onData, onError) =>
-  onSnapshot(query(collection(db, "attendanceRecords"), where("classId", "==", classId), where("studentEmail", "==", email)), snap => onData(rows(snap)), onError);
+  watchQuery({ collection: "attendanceRecords", where: [["classId", "==", classId], ["studentEmail", "==", email]] }, onData, onError);
 
-// Bản ghi điểm danh và danh sách sinh viên của một lớp. Giảng viên chỉ được truy vấn có lọc classId == lớp mình (firestore.rules).
+// Bản ghi điểm danh và danh sách sinh viên của một lớp. Giảng viên chỉ được truy vấn có lọc classId == lớp mình (server/rules.js).
 export const watchClassAttendanceRecords = (classId, onData, onError) =>
-  onSnapshot(query(collection(db, "attendanceRecords"), where("classId", "==", classId)), snap => onData(rows(snap)), onError);
+  watchQuery({ collection: "attendanceRecords", where: [["classId", "==", classId]] }, onData, onError);
 
 export const watchClassStudents = (classId, onData, onError) =>
-  onSnapshot(query(collection(db, "students"), where("classId", "==", classId)), snap => onData(rows(snap)), onError);
+  watchQuery({ collection: "students", where: [["classId", "==", classId]] }, onData, onError);
 
 // Một listener cho mỗi lớp (vd. watchClassStudents), gộp kết quả các lớp lại thành một mảng
 export function watchEachClass(watch, classIds, onData, onError) {
@@ -102,78 +106,51 @@ export function watchEachClass(watch, classIds, onData, onError) {
   return () => stops.forEach(stop => stop());
 }
 
-export const watchDocument = (path, onData, onError) => onSnapshot(doc(db, path), snap => onData(snap.exists() ? snap.data() : null), onError);
+export const watchDocument = (path, onData, onError) => watchDoc(path, onData, onError);
 
 export async function readDocument(path) {
-  const snap = await getDoc(doc(db, path));
-  return snap.exists() ? snap.data() : null;
+  return (await call("/api/get", { path })).doc ?? null;
 }
 
 // Ghi đè cả document, kèm updatedAt theo giờ server (rules của availability bắt buộc trường này)
-export const saveDocument = (path, data) => setDoc(doc(db, path), { ...data, updatedAt: serverTimestamp() });
+export const saveDocument = (path, data) => writeOne(path, "set", { ...data, updatedAt: serverTimestamp() });
 
-export const saveAttendanceDocument = (path, data) => setDoc(doc(db, path), { ...data, updatedAt: serverTimestamp() }, { merge: true });
+export const saveAttendanceDocument = (path, data) => writeOne(path, "merge", { ...data, updatedAt: serverTimestamp() });
 
-export const replaceAttendanceDocument = (path, data) => setDoc(doc(db, path), { ...data, updatedAt: serverTimestamp() });
+export const replaceAttendanceDocument = (path, data) => writeOne(path, "set", { ...data, updatedAt: serverTimestamp() });
 
-export const saveAttendanceRecord = (id, data) => setDoc(doc(db, "attendanceRecords", id), { ...data, attemptCount: 1, submittedAt: serverTimestamp() });
+export const saveAttendanceRecord = (id, data) => writeOne(`attendanceRecords/${id}`, "set", { ...data, attemptCount: 1, submittedAt: serverTimestamp() });
 
-export const reviewAttendanceRecord = (id, data) => updateDoc(doc(db, "attendanceRecords", id), { ...data, reviewedAt: serverTimestamp() });
+export const reviewAttendanceRecord = (id, data) => writeOne(`attendanceRecords/${id}`, "update", { ...data, reviewedAt: serverTimestamp() });
 
-// Điểm danh tay (admin/giảng viên): tạo bản ghi "Có mặt" cho sinh viên chưa quét, firestore.rules kiểm tra validManualAttendance
-export const createManualAttendance = (id, data) => setDoc(doc(db, "attendanceRecords", id), { ...data, submittedAt: serverTimestamp(), reviewedAt: serverTimestamp() });
+// Điểm danh tay (admin/giảng viên): tạo bản ghi "Có mặt" cho sinh viên chưa quét, server/rules.js kiểm tra validManualAttendance
+export const createManualAttendance = (id, data) => writeOne(`attendanceRecords/${id}`, "set", { ...data, submittedAt: serverTimestamp(), reviewedAt: serverTimestamp() });
 
-export const grantAttendanceRetry = (id, data) => updateDoc(doc(db, "attendanceRecords", id), { ...data, retryAllowedAt: serverTimestamp() });
+export const grantAttendanceRetry = (id, data) => writeOne(`attendanceRecords/${id}`, "update", { ...data, retryAllowedAt: serverTimestamp() });
 
-export const retryAttendanceRecord = (id, data) => updateDoc(doc(db, "attendanceRecords", id), { ...data, submittedAt: serverTimestamp() });
+export const retryAttendanceRecord = (id, data) => writeOne(`attendanceRecords/${id}`, "update", { ...data, submittedAt: serverTimestamp() });
 
-export function rotateAttendanceQr(path, sessionId, token, expiresAt) {
-  return runTransaction(db, async transaction => {
-    const ref = doc(db, path);
-    const snapshot = await transaction.get(ref);
-    if (!snapshot.exists()) return false;
-    const current = snapshot.data();
-    const currentExpiry = current.tokenExpiresAt?.toMillis?.() || 0;
-    if (current.active !== true || current.sessionId !== sessionId || currentExpiry - Date.now() > 1500) return false;
-    transaction.update(ref, { currentToken: token, tokenExpiresAt: expiresAt, updatedAt: serverTimestamp() });
-    return true;
-  });
+// Server chỉ đổi mã khi phiên còn mở và mã hiện tại sắp hết hạn (cùng điều kiện với transaction cũ)
+export async function rotateAttendanceQr(path, sessionId, token, expiresAt) {
+  return (await call("/api/rotate-qr", { path, sessionId, token, expiresAt })).ok === true;
 }
 
-export function createAttendanceSession(classId, sessionId, currentData, historyData) {
-  return runTransaction(db, async transaction => {
-    const classCurrentRef = doc(db, "attendanceCurrent", classId);
-    const legacyCurrentRef = doc(db, "attendance/current");
-    const [classCurrent, legacyCurrent] = await Promise.all([
-      transaction.get(classCurrentRef),
-      transaction.get(legacyCurrentRef)
-    ]);
-    if (classCurrent.exists() && classCurrent.data().active === true) return false;
-    if (legacyCurrent.exists() && legacyCurrent.data().active === true && legacyCurrent.data().classId === classId) return false;
-    transaction.set(doc(db, "attendanceSessions", sessionId), { ...historyData, updatedAt: serverTimestamp() });
-    transaction.set(classCurrentRef, { ...currentData, updatedAt: serverTimestamp() });
-    return true;
-  });
+// Server không mở phiên mới khi lớp đang có phiên mở
+export async function createAttendanceSession(classId, sessionId, currentData, historyData) {
+  return (await call("/api/create-session", { classId, sessionId, current: currentData, history: historyData })).ok === true;
 }
 
 export const attendanceExpiry = (milliseconds) => Timestamp.fromMillis(milliseconds);
 
-// Sinh viên chỉ được sửa đúng trường studentId, và chỉ khi đang trống (xem firestore.rules)
+// Sinh viên không đăng ký nhưng đi học tự vào lớp (/lich); rules chỉ cho tạo doc của chính mình
+export const joinClass = (email, info) => writeOne(`students/${email}`, "set", { ...info, email, selfJoined: true, infoConfirmedAt: serverTimestamp(), createdAt: serverTimestamp() });
+
 // Sinh viên tự kiểm tra và sửa thông tin của mình; infoConfirmedAt đánh dấu đã kiểm tra
-// Sinh viên không đăng ký nhưng đi học tự vào lớp (/lich); firestore.rules chỉ cho tạo doc của chính mình
-export const joinClass = (email, info) => setDoc(doc(db, "students", email), { ...info, email, selfJoined: true, infoConfirmedAt: serverTimestamp(), createdAt: serverTimestamp() });
+export const updateStudentInfo = (email, info) => writeOne(`students/${email}`, "update", { ...info, infoConfirmedAt: serverTimestamp() });
 
-export const updateStudentInfo = (email, info) => updateDoc(doc(db, "students", email), { ...info, infoConfirmedAt: serverTimestamp() });
-
-// ops: [{ path, data }], data = null là xoá. Chia lô vì một batch tối đa 500 thao tác.
+// ops: [{ path, data }], data = null là xoá. merge: giữ các trường admin không gửi lên, vd. infoConfirmedAt của sinh viên.
 export async function writeDocuments(ops) {
   for (let i = 0; i < ops.length; i += 400) {
-    const batch = writeBatch(db);
-    ops.slice(i, i + 400).forEach(({ path, data }) => {
-      // merge: giữ các trường admin không gửi lên, vd. infoConfirmedAt của sinh viên
-      if (data) batch.set(doc(db, path), { ...data, updatedAt: serverTimestamp() }, { merge: true });
-      else batch.delete(doc(db, path));
-    });
-    await batch.commit();
+    await call("/api/write", { ops: ops.slice(i, i + 400).map(({ path, data }) => data ? { path, kind: "merge", data: { ...data, updatedAt: serverTimestamp() } } : { path, kind: "delete" }) });
   }
 }

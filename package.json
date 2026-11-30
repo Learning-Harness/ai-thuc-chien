@@ -8,10 +8,13 @@
     "dev:lan": "vite --host 192.168.1.3",
     "build": "vite build",
     "preview": "vite preview",
-    "emulators": "npx -y firebase-tools emulators:start --only auth,firestore --import=./.emulator-data --export-on-exit=./.emulator-data",
-    "emulators:lan": "npx -y firebase-tools emulators:start --config firebase.lan.json --only auth,firestore --import=./.emulator-data --export-on-exit=./.emulator-data",
-    "seed:emulator": "node tools/firestore-seed.mjs",
-    "seed:emulator:lan": "node tools/firestore-seed.mjs firebase.lan.json",
+    "emulators": "npx -y firebase-tools emulators:start --only auth",
+    "emulators:lan": "npx -y firebase-tools emulators:start --config firebase.lan.json --only auth",
+    "seed:dev": "node --disable-warning=ExperimentalWarning tools/dev-seed.mjs",
+    "seed:dev:lan": "node --disable-warning=ExperimentalWarning tools/dev-seed.mjs firebase.lan.json",
+    "server": "cd server && node --disable-warning=ExperimentalWarning index.js",
+    "server:dev": "node tools/dev-server.mjs",
+    "test:server": "cd server && node --disable-warning=ExperimentalWarning --test",
     "deploy:rules": "npx -y firebase-tools deploy --only firestore"
   },
   "dependencies": {

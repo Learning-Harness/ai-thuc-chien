@@ -1,6 +1,6 @@
 # AI Thực Chiến – FA26
 
-Landing page cho chương trình **AI-Augmented Software Engineering: From Requirements to Working Software** (FPT University). Vite + JavaScript thuần, đăng ký ghi thẳng vào Firestore, deploy trên Vercel.
+Landing page cho chương trình **AI-Augmented Software Engineering: From Requirements to Working Software** (FPT University). Vite + JavaScript thuần, deploy trên Vercel. Dữ liệu nằm ở backend tự host (`server/`, Node + SQLite trên `anuni-server`, xem [server/README.md](server/README.md)); Firebase chỉ còn dùng để đăng nhập Google.
 
 Bản đang chạy: https://ai-thuc-chien-ashen.vercel.app
 
@@ -35,29 +35,31 @@ Hướng dẫn đầy đủ để chạy local an toàn với Firebase Emulator,
 | `src/scripts/schedule-cta.js` | Đăng ký đã đóng: các nút "Xem lịch" mở đăng nhập Google ngay trên trang chủ rồi chuyển sang `/lich` |
 | `src/scripts/showcase/` | Hero 3D (`hero3d.js`), "Soi code AI" (`quiz.js`), chữ 6 chặng (`copy.js`) |
 | `src/scripts/glass.js`, `reveal.js` | Tinh chỉnh liquid glass, hiệu ứng hiện dần |
-| `src/lib/firebase.js` | Khởi tạo Firebase, đọc/ghi Firestore, đăng nhập Google |
+| `src/lib/firebase.js` | Đăng nhập Google (Firebase Auth) và các hàm đọc/ghi dữ liệu |
+| `src/lib/backend.js` | Gọi API backend, luồng realtime SSE |
+| `server/` | Backend dữ liệu: SQLite, phân quyền (`rules.js`), API + realtime |
 | `src/lib/firebase-config.js` | Cấu hình web của project `ai-thuc-chien-fa26` |
-| `src/lib/admins.js` | Email được vào `/admin` (phải khớp `firestore.rules`) |
+| `src/lib/admins.js` | Email được vào `/admin` (phải khớp `OWNERS` trong `server/rules.js`) |
 | `src/styles/` | CSS: `base.css`, `hero-stage.css`, `showcase.css`, `admin.css` |
-| `firestore.rules`, `firebase.json`, `.firebaserc` | Luật bảo mật Firestore và cấu hình deploy |
+| `firestore.rules`, `firebase.json`, `.firebaserc` | Luật Firestore cũ (bản gốc của `server/rules.js`, giữ để quay lại) và cấu hình Auth emulator |
+| `tools/firestore-import.mjs` | Chép dữ liệu Firestore sang SQLite của backend |
 | `tools/sheets-sync/` | Apps Script đồng bộ đăng ký từ Firestore sang Google Sheet |
 
 ## Firebase
 
-Project: `ai-thuc-chien-fa26` (Firestore ở `asia-southeast1`).
+Project: `ai-thuc-chien-fa26` (chỉ dùng Firebase Auth; dữ liệu Firestore cũ còn nguyên để quay lại nếu cần).
 
 Mỗi email có một document `registrations/{email}` (email viết thường). Các trường: `name`, `email`, `studentId` (MSSV), `major`, `term`, `pledge`, `lang`, `createdAt`. Form đăng ký công khai đã đóng (gỡ khỏi trang chủ); dữ liệu cũ vẫn xem ở mục Đăng ký của trang admin. Các đăng ký cũ (thời còn đăng nhập Google) nằm ở `registrations/{uid}` và có thêm `uid`, `studentId`, `updatedAt`.
 
-`firestore.rules` bảo vệ dữ liệu:
+`server/rules.js` (dịch từ `firestore.rules`) bảo vệ dữ liệu:
 
-- Ai cũng gửi được form, không cần đăng nhập, nhưng chỉ tạo mới được một lần cho mỗi email và không sửa được. Dữ liệu phải hợp lệ: email đúng dạng, MSSV dạng `SE123456`, ngành nằm trong danh sách, kỳ từ 1 đến 9, đã tick cam kết.
-- Email không được xác minh, và form mở có thể bị spam bằng script. Nếu gặp spam, bật Firebase App Check.
+- Form đăng ký đã đóng, backend không nhận đăng ký mới.
 - Chỉ email trong danh sách admin mới đọc được toàn bộ danh sách.
 
 Thêm admin:
 
-1. Sửa `src/lib/admins.js` và `firestore.rules`.
-2. Chạy `npm run deploy:rules`.
+1. Sửa `src/lib/admins.js` và `OWNERS` trong `server/rules.js`.
+2. Cập nhật code server (xem `server/README.md`). Admin thường thì thêm ở mục Người dùng, không cần sửa code.
 
 Cài đặt một lần trên Firebase Console (CLI không làm được):
 
@@ -78,14 +80,13 @@ Trang `/lich` dành cho sinh viên có trong danh sách. Khoá FA26 có hai lớ
 
 Cách làm cũ (chọn ca sáng/chiều, trạng thái mở/đóng/công bố, `schedule/config`, `schedule/classes`, `availability/{email}`) đã gỡ khỏi giao diện; dữ liệu và rules của nó vẫn còn trên Firestore, khi xoá sinh viên thì `availability` của người đó được xoá kèm.
 
-Dữ liệu nằm ở `students/{email}` (`classId` là `modern` hoặc `harness`, chỉ admin ghi được). Không có backend: `firestore.rules` quyết định ai đọc ghi được gì.
+Dữ liệu nằm ở `students/{email}` (`classId` là `modern` hoặc `harness`, chỉ admin ghi được). `server/rules.js` quyết định ai đọc ghi được gì.
 
-Chạy thử không đụng dữ liệu thật bằng Firebase Emulator:
-
-1. Chạy `npm run emulators` ở thư mục gốc repo. Cổng 9099 (auth) và 8181 (firestore) đã khai báo trong `firebase.json`.
-2. Chạy `npm run dev` rồi mở `/admin/` hoặc `/lich/`.
+Chạy thử không đụng dữ liệu thật: `npm run emulators` (Auth, cổng 9099), `npm run seed:dev`, `npm run server:dev` (backend dev, cổng 8790), rồi `npm run dev` và mở `/admin/` hoặc `/lich/`.
 
 ## Đồng bộ sang Google Sheet
+
+> Script này đọc Firestore. Sau khi chuyển sang backend tự host, Firestore không còn nhận đăng ký mới nên script không còn gì để đồng bộ; có thể tắt tự đồng bộ.
 
 `tools/sheets-sync/` là một Apps Script gắn vào file Sheet. Script đọc `registrations` rồi thêm dòng cho các email chưa có trong tab. Script không xoá và không sửa dòng đã có, kể cả dòng nhập tay.
 
@@ -113,14 +114,12 @@ Lưu ý:
 - firebase (npm), three.js r128 (cdnjs), @real-human/liquid-glass 1.2.0 (jsdelivr)
 - Logo công nghệ: Simple Icons 13.21.0 (CC0)
 
-## Firebase Emulator (dev)
+## Chạy local (dev)
 
-`npm run seed:emulator` also pre-creates the admin and student mock Google identities in Auth Emulator, so they appear in its account picker.
+`npm run dev` đăng nhập qua Auth emulator local và đọc/ghi backend dev (`npm run server:dev`, cổng 8790, file `server/data/dev.db`, đã Git ignore). `npm run seed:dev` cũng tạo sẵn hai danh tính Google giả trong Auth emulator.
 
-`npm run dev` luôn kết nối Auth và Firestore emulator local. Chạy `npm run emulators` để khởi động; dữ liệu emulator được lưu trong `.emulator-data/` (đã thêm vào Git ignore).
+Để phát triển mà không cần quyền đọc cloud, chạy `npm run seed:dev`. Lệnh này chỉ ghi dữ liệu giả vào DB dev và Auth emulator loopback; tên, MSSV và email `example.test` đều là dữ liệu tổng hợp. Seed gồm email-keyed và legacy registrations, sinh viên đã/chưa xác nhận hồ sơ, lớp Modern AI/Harness/chưa xếp, registrations chờ nhập, availability mẫu, cùng 6 buổi của mỗi lớp.
 
-Để phát triển mà không cần quyền đọc cloud, chạy `npm run seed:emulator`. Lệnh này chỉ ghi dữ liệu giả vào emulator loopback; tên, MSSV và email `example.test` đều là dữ liệu tổng hợp. Seed gồm email-keyed và legacy registrations, sinh viên đã/chưa xác nhận hồ sơ, lớp Modern AI/Harness/chưa xếp, registrations chờ nhập, availability mẫu, cùng 6 buổi của mỗi lớp.
-
-Trong dev, cả `/admin/` và `/lich/` có nút đăng nhập nhanh cho hai role: admin `phuonglhk@gmail.com` và sinh viên `linh.nguyen@example.test`. Tài khoản sinh viên mẫu khác gồm `an.pham@example.test` (cần xác nhận, chưa xếp lớp) và `mai.dinh@example.test` (thiếu MSSV, Modern AI). Firestore profile của mỗi tài khoản nằm ở `students/{email}`; dự án hiện không có collection `accounts` riêng.
+Trong dev, cả `/admin/` và `/lich/` có nút đăng nhập nhanh cho hai role: admin `phuonglhk@gmail.com` và sinh viên `linh.nguyen@example.test`. Tài khoản sinh viên mẫu khác gồm `an.pham@example.test` (cần xác nhận, chưa xếp lớp) và `mai.dinh@example.test` (thiếu MSSV, Modern AI). Hồ sơ của mỗi tài khoản nằm ở `students/{email}`; dự án hiện không có collection `accounts` riêng.
 
 Tài khoản có email admin đăng nhập từ `/lich/` sẽ tự chuyển sang `/admin/`.

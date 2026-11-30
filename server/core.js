@@ -1,0 +1,140 @@
+// Các thao tác dữ liệu (không phụ thuộc HTTP): đọc, truy vấn, ghi theo lô, hai transaction điểm danh.
+// Mọi thao tác đều qua rules.js; lỗi ném ra mang `code` giống mã lỗi của Firestore.
+import { COLLECTIONS } from "./store.js";
+import { makeRules } from "./rules.js";
+
+export class ApiError extends Error {
+  constructor(code, message = code) { super(message); this.code = code; }
+}
+const deny = () => new ApiError("permission-denied", "Missing or insufficient permissions.");
+const invalid = message => new ApiError("invalid-argument", message);
+
+const MAX_DOC_BYTES = 1_000_000;
+const MAX_OPS = 500;
+
+export function parsePath(path) {
+  if (typeof path !== "string") throw invalid("path must be a string");
+  const parts = path.split("/");
+  if (parts.length !== 2 || !COLLECTIONS.includes(parts[0]) || !parts[1] || parts[1].length > 1500 || parts[1] === "." || parts[1] === "..") throw invalid(`bad document path: ${path}`);
+  return { col: parts[0], id: parts[1] };
+}
+
+const isPlainObject = v => v !== null && typeof v === "object" && !Array.isArray(v);
+
+// Thay sentinel { __serverTime: true } bằng giờ server; chỉ nhận giá trị JSON thuần
+function resolveValue(v, time, depth = 0) {
+  if (depth > 20) throw invalid("value nested too deeply");
+  if (v === null || typeof v === "string" || typeof v === "boolean") return v;
+  if (typeof v === "number") { if (!Number.isFinite(v)) throw invalid("numbers must be finite"); return v; }
+  if (Array.isArray(v)) return v.map(x => resolveValue(x, time, depth + 1));
+  if (isPlainObject(v)) {
+    if (v.__serverTime === true && Object.keys(v).length === 1) return { __ts: time };
+    if ("__ts" in v) {
+      if (Object.keys(v).length !== 1 || !Number.isFinite(v.__ts)) throw invalid("bad timestamp");
+      return { __ts: v.__ts };
+    }
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, resolveValue(x, time, depth + 1)]));
+  }
+  throw invalid("unsupported value");
+}
+
+// Gộp kiểu setDoc(..., { merge: true }): map lồng nhau được gộp từng trường, các giá trị khác ghi đè
+function deepMerge(base, patch) {
+  const out = { ...base };
+  for (const [k, v] of Object.entries(patch)) {
+    out[k] = isPlainObject(v) && !("__ts" in v) && isPlainObject(base?.[k]) && !("__ts" in base[k]) ? deepMerge(base[k], v) : v;
+  }
+  return out;
+}
+
+const compare = (a, b) => {
+  const x = a?.__ts ?? a, y = b?.__ts ?? b;
+  if (typeof x === "number" && typeof y === "number") return x - y;
+  return String(x) < String(y) ? -1 : String(x) > String(y) ? 1 : 0;
+};
+const sameValue = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+export function createCore(store, { now = () => Date.now() } = {}) {
+  const evaluate = makeRules(store);
+
+  function getDoc(auth, path) {
+    const { col, id } = parsePath(path);
+    const doc = store.get(col, id);
+    if (!evaluate("get", col, { auth, id, old: doc, data: null, time: now() })) throw deny();
+    return doc;
+  }
+
+  // where: [[field, "==", value]] (chỉ cần phép bằng), orderBy: { field, direction }
+  function query(auth, { collection, where = [], orderBy } = {}) {
+    if (!COLLECTIONS.includes(collection)) throw invalid(`unknown collection: ${collection}`);
+    if (!Array.isArray(where) || where.some(w => !Array.isArray(w) || w.length !== 3 || typeof w[0] !== "string" || w[1] !== "==")) throw invalid("only == filters are supported");
+    const time = now();
+    let rows = store.all(collection).filter(([, doc]) => where.every(([field, , value]) => Object.hasOwn(doc, field) && sameValue(doc[field], value)));
+    if (orderBy) {
+      const { field, direction = "asc" } = orderBy;
+      rows = rows.filter(([, doc]) => Object.hasOwn(doc, field)); // như Firestore: bỏ document thiếu trường sắp xếp
+      rows.sort(([, a], [, b]) => (direction === "desc" ? -1 : 1) * compare(a[field], b[field]));
+    } else {
+      rows.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    }
+    // Như Firestore: có một document không được đọc thì cả truy vấn bị từ chối
+    if (rows.some(([id, doc]) => !evaluate("list", collection, { auth, id, old: doc, data: null, time }))) throw deny();
+    return rows.map(([id, doc]) => ({ id, data: doc }));
+  }
+
+  // ops: [{ path, kind: "set" | "merge" | "update" | "delete", data }]. Kiểm tra quyền từng thao tác, rồi ghi tất cả cùng lúc.
+  function write(auth, ops) {
+    if (!Array.isArray(ops) || !ops.length || ops.length > MAX_OPS) throw invalid(`ops must contain 1-${MAX_OPS} operations`);
+    const time = now();
+    const staged = new Map();
+    for (const op of ops) {
+      const { col, id } = parsePath(op?.path);
+      const key = `${col}/${id}`;
+      const old = staged.has(key) ? staged.get(key) : store.get(col, id);
+      let next = null;
+      if (op.kind !== "delete") {
+        if (!isPlainObject(op.data)) throw invalid("data must be an object");
+        const data = resolveValue(op.data, time);
+        if (op.kind === "set") next = data;
+        else if (op.kind === "merge") next = deepMerge(old ?? {}, data);
+        else if (op.kind === "update") {
+          if (!old) throw new ApiError("not-found", `No document to update: ${key}`);
+          next = { ...old, ...data };
+        } else throw invalid(`unknown op kind: ${op.kind}`);
+        if (JSON.stringify(next).length > MAX_DOC_BYTES) throw invalid("document too large");
+      }
+      const action = op.kind === "delete" ? "delete" : old ? "update" : "create";
+      if (!evaluate(action, col, { auth, id, old, data: next, time })) throw deny();
+      staged.set(key, next);
+    }
+    const changes = [...staged].map(([key, data]) => { const [col, id] = key.split(/\/(.*)/s); return { col, id, data }; });
+    store.commit(changes);
+    return changes;
+  }
+
+  // Giữ đúng logic transaction của rotateAttendanceQr phía client: chỉ đổi mã khi phiên còn mở và mã sắp hết hạn
+  function rotateQr(auth, { path, sessionId, token, expiresAt }) {
+    const { col, id } = parsePath(path);
+    const current = getDoc(auth, path);
+    if (!current) return { ok: false, changes: [] };
+    const expiry = current.tokenExpiresAt?.__ts || 0;
+    if (current.active !== true || current.sessionId !== sessionId || expiry - now() > 1500) return { ok: false, changes: [] };
+    const changes = write(auth, [{ path: `${col}/${id}`, kind: "update", data: { currentToken: token, tokenExpiresAt: expiresAt, updatedAt: { __serverTime: true } } }]);
+    return { ok: true, changes };
+  }
+
+  // Giữ đúng logic transaction của createAttendanceSession: không mở phiên mới khi lớp đang có phiên mở
+  function createSession(auth, { classId, sessionId, current, history }) {
+    const classCurrent = getDoc(auth, `attendanceCurrent/${classId}`);
+    const legacy = getDoc(auth, "attendance/current");
+    if (classCurrent?.active === true) return { ok: false, changes: [] };
+    if (legacy?.active === true && legacy.classId === classId) return { ok: false, changes: [] };
+    const changes = write(auth, [
+      { path: `attendanceSessions/${sessionId}`, kind: "set", data: { ...history, updatedAt: { __serverTime: true } } },
+      { path: `attendanceCurrent/${classId}`, kind: "set", data: { ...current, updatedAt: { __serverTime: true } } },
+    ]);
+    return { ok: true, changes };
+  }
+
+  return { getDoc, query, write, rotateQr, createSession };
+}
