@@ -2,6 +2,7 @@
 @import "../components/sidebar.css";
 @import "../components/page-header.css";
 @import "../components/dialog.css";
+@import "../components/time-window.css";
 
 :root {
   --bg: #FFFCF9;

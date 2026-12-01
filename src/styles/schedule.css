@@ -638,6 +638,10 @@ body { display: flex; flex-direction: column; height: 100dvh; }
 .deadline-timer { padding: 1px 8px; border-radius: 6px; background: #B42318; color: #fff; font: 700 .86rem var(--f-mono); letter-spacing: .02em; font-variant-numeric: tabular-nums; }
 .deadline.is-over { border-color: #E2D6CA; background: #F5F1ED; color: var(--muted); }
 .deadline.is-over .deadline-dot { background: #B9AC9F; animation: none; }
+/* Chưa đến giờ mở: xanh, không nhấp nháy */
+.deadline.is-before { border-color: #BCD0F0; background: #EEF4FD; color: #1F4E9A; }
+.deadline.is-before .deadline-dot { background: #2F6FD1; animation: none; }
+.deadline.is-before .deadline-timer { background: #1F4E9A; }
 .groups-head-actions { align-items: center; }
 .cc-dialog .deadline { justify-self: start; }
 .btn:disabled { cursor: not-allowed; }

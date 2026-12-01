@@ -5,7 +5,7 @@
 import { watchCollection, watchDocument, mergeGroup, createGroup, createTopic, deleteDocument, readDocument, searchStudents } from "../lib/firebase.js";
 import { confirmDialog, wireDialog } from "../components/dialog.js";
 import { CLASSES } from "./course.js";
-import { deadlineLabel, deadlinePassed, deadlineBadge, onDeadlineTick } from "../lib/deadlines.js";
+import { DEFAULT_WINDOW, windowOf, windowState, windowMessage, deadlineBadge, onWindowTick } from "../lib/deadlines.js";
 import { GROUP_MAX, GROUP_MIN, memberKey, groupMembers, groupPending, groupRequests, groupSize, groupLeader, groupClass, normalize, cleanStudentId, topicLabel } from "../lib/groups.js";
 
 const $ = id => document.getElementById(id);
@@ -17,12 +17,14 @@ const userError = message => Object.assign(new Error(message), { user: true });
 let me = null, myKey = "", groups = [], topics = [], busy = false, uid = 0, loaded = false, filter = "";
 let dialog = null; // { kind: "create" | "edit" | "add", dlg, err } đang mở
 // Nhóm chia theo lớp: sinh viên thấy, xin vào, tạo nhóm của lớp mình. Cấu hình admin ở schedule/config:
-// groupCreation (false = tắt tạo nhóm), groupLimits[lớp] (số nhóm tối đa của lớp). server/rules.js chặn thật.
-let creationOpen = true, classLimit = null;
+// groupCreation (false = khoá tạo nhóm ngay), groupWindow (giờ mở / hết hạn), groupLimits[lớp] (số nhóm tối đa của lớp).
+// server/rules.js chặn thật.
+let creationOpen = true, classLimit = null, groupWindow = DEFAULT_WINDOW;
+const windowShut = () => windowState(groupWindow) !== "open";
 const myClass = () => (CLASSES[me?.classId] ? me.classId : "");
 const classGroups = () => groups.filter(g => groupClass(g) === myClass());
 const limitReached = () => classLimit !== null && classGroups().length >= classLimit;
-// Lý do không tạo được nhóm (ngoài hạn chót): [nhãn nút, câu báo] hoặc null
+// Lý do không tạo được nhóm (ngoài khung giờ): [nhãn nút, câu báo] hoặc null
 function blockedReason() {
   if (!myClass()) return ["Chưa được xếp lớp", "Bạn chưa được xếp lớp nên chưa tạo nhóm được."];
   if (!creationOpen) return ["Đang khoá tạo nhóm", "Ban tổ chức đang tạm khoá tạo nhóm. Bạn vẫn xin vào nhóm còn chỗ được."];
@@ -380,8 +382,8 @@ function quotaBadge(message) {
 // Nút tạo nhóm; hết hạn chót hoặc đã đủ số nhóm admin cho phép thì khoá
 // (hạn và đồng hồ đếm ngược là nhãn đỏ riêng bên cạnh, deadlineBadge)
 function createButton(cls = "btn-primary") {
-  const over = deadlinePassed(), blocked = blockedReason();
-  const b = el("button", `btn ${cls}`, over ? "Đã hết hạn tạo nhóm" : blocked ? blocked[0] : "+ Tạo nhóm mới");
+  const state = windowState(groupWindow), over = state !== "open", blocked = blockedReason();
+  const b = el("button", `btn ${cls}`, blocked ? blocked[0] : state === "before" ? "Chưa mở tạo nhóm" : over ? "Đã hết hạn tạo nhóm" : "+ Tạo nhóm mới");
   b.type = "button";
   b.disabled = over || !!blocked;
   b.addEventListener("click", openCreate);
@@ -390,8 +392,8 @@ function createButton(cls = "btn-primary") {
 
 function openCreate() {
   setErr("");
-  if (deadlinePassed()) { setErr(`Đã hết hạn tạo nhóm (${deadlineLabel()}).`); render(); return; }
   if (blockedReason()) { setErr(blockedReason()[1]); render(); return; }
+  if (windowShut()) { setErr(windowMessage("tạo nhóm", groupWindow)); render(); return; }
   openDialog("create", "Tạo nhóm mới", `Bạn là trưởng nhóm. Nhóm cần ${GROUP_MIN}–${GROUP_MAX} người; tên nhóm và đề tài không trùng nhóm khác.`, err => {
     const form = el("form", "gp-create");
     form.noValidate = true;
@@ -427,8 +429,8 @@ function openCreate() {
         if (picker.picked().length + 1 < GROUP_MIN) { picker.focus(); throw userError(`Nhóm cần ít nhất ${GROUP_MIN} người (tính cả bạn).`); }
       } catch (error) { return showErr(error); }
       run(async () => {
-        if (deadlinePassed()) throw userError(`Đã hết hạn tạo nhóm (${deadlineLabel()}).`);
         if (blockedReason()) throw userError(blockedReason()[1]);
+        if (windowShut()) throw userError(windowMessage("tạo nhóm", groupWindow));
         const topicId = await resolveTopic(fields.topic.value, null);
         await createGroup(crypto.randomUUID(), { name, topicId, classId: myClass(), leader: myKey, members: { [myKey]: await myMember(), ...memberEntries(picker.picked()) } });
       }, { button: save, denied: "Không tạo được nhóm: có thể một bạn vừa vào nhóm khác, hoặc tên nhóm / đề tài vừa bị nhóm khác dùng. Kiểm tra lại rồi bấm Tạo nhóm." });
@@ -697,7 +699,7 @@ function openGrid(list) {
   }
   const empty = el("div", "empty");
   empty.append(el("p", null, q ? "Không có nhóm khớp tìm kiếm." : "Chưa có nhóm nào còn chỗ. Hãy tạo nhóm mới cùng bạn bè."));
-  if (!q && !deadlinePassed()) empty.append(createButton("btn-primary btn-sm"));
+  if (!q && !windowShut() && !blockedReason()) empty.append(createButton("btn-primary btn-sm"));
   return empty;
 }
 
@@ -707,8 +709,8 @@ function renderNoGroup() {
   const blocked = blockedReason();
   setHead(cls ? `NHÓM THỰC HÀNH · ${cls.short.toUpperCase()}` : "NHÓM THỰC HÀNH", "Bạn chưa có nhóm",
     `Nhóm chia theo lớp, mỗi nhóm ${GROUP_MIN}–${GROUP_MAX} bạn cùng lớp. Tạo nhóm rồi thêm bạn, hoặc xin vào một nhóm còn chỗ bên dưới và chờ trưởng nhóm duyệt.`,
-    // Không tạo được (chưa xếp lớp / đang khoá / đủ số nhóm) thì báo lý do, không cần đồng hồ hạn chót
-    blocked ? [quotaBadge(blocked[1]), createButton()] : [deadlineBadge("tạo nhóm"), createButton()]);
+    // Không tạo được (chưa xếp lớp / đang khoá / đủ số nhóm) thì báo lý do, không cần đồng hồ; còn lại nhãn giờ mở / hạn chót
+    blocked ? [quotaBadge(blocked[1]), createButton()] : [deadlineBadge("tạo nhóm", groupWindow), createButton()]);
   const sid = mySid();
   // Nhóm giữ chỗ cho MSSV của mình (từ Sheet) xét ở mọi lớp; danh sách nhóm còn chỗ chỉ của lớp mình
   const sorted = [...groups].sort((a, b) => a.name.localeCompare(b.name, "vi", { numeric: true }));
@@ -773,6 +775,7 @@ export function startStudentGroups(student) {
   topics = [];
   creationOpen = true;
   classLimit = null;
+  groupWindow = DEFAULT_WINDOW;
   loaded = false;
   filter = "";
   let stopped = false;
@@ -783,14 +786,15 @@ export function startStudentGroups(student) {
     // Cấu hình admin đặt (bật / tắt tạo nhóm, số nhóm tối đa của lớp mình): đổi là khoá / mở nút ngay
     watchDocument("schedule/config", cfg => {
       creationOpen = cfg?.groupCreation !== false;
+      groupWindow = windowOf(cfg, "groupWindow");
       const v = cfg?.groupLimits?.[myClass()];
       classLimit = Number.isInteger(v) && v >= 1 ? v : null;
-      if (blockedReason() && dialog?.kind === "create") { dialog.dlg.close(); setErr(blockedReason()[1]); }
+      if ((blockedReason() || windowShut()) && dialog?.kind === "create") { dialog.dlg.close(); setErr(blockedReason()?.[1] || windowMessage("tạo nhóm", groupWindow)); }
       refresh();
     }, e => console.warn(e.code || e)),
-    // Mỗi phút cập nhật thời gian còn lại trên nút; đúng hạn chót thì khoá nút (dialog tạo nhóm đang mở cũng đóng)
-    onDeadlineTick(() => {
-      if (deadlinePassed() && dialog?.kind === "create") { dialog.dlg.close(); setErr(`Đã hết hạn tạo nhóm (${deadlineLabel()}).`); }
+    // Đúng giờ mở / hết hạn thì mở / khoá nút (dialog tạo nhóm đang mở cũng đóng), và mỗi phút vẽ lại một lần
+    onWindowTick(() => groupWindow, () => {
+      if (windowShut() && dialog?.kind === "create") { dialog.dlg.close(); setErr(windowMessage("tạo nhóm", groupWindow)); }
       if (!dialog) render();
     }),
   ];

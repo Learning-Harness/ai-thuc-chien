@@ -4,7 +4,7 @@
 import { watchDocument, setClassRequest } from "../lib/firebase.js";
 import { wireDialog } from "../components/dialog.js";
 import { CLASSES } from "./course.js";
-import { deadlineLabel, deadlinePassed, deadlineBadge, countdown, onDeadlineTick } from "../lib/deadlines.js";
+import { DEFAULT_WINDOW, windowOf, windowState, windowMessage, deadlineBadge, countdown, timeLabel, onWindowTick } from "../lib/deadlines.js";
 
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -12,6 +12,16 @@ const DOW = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
 const dayShort = iso => { const [y, m, d] = iso.split("-").map(Number); return `${DOW[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]} ${iso.slice(8, 10)}/${iso.slice(5, 7)}`; };
 
 let me = null, request = null, busy = false;
+// Cấu hình admin ở schedule/config: classChange (false = khoá gửi yêu cầu ngay), classChangeWindow (giờ mở / hết hạn)
+let changeOpen = true, changeWindow = DEFAULT_WINDOW;
+// Lý do không gửi được yêu cầu lúc này: { label (chữ trên nút), message } hoặc null
+function shutReason() {
+  if (!changeOpen) return { label: "Đang khoá đổi lớp", message: "Ban tổ chức đang khoá gửi yêu cầu đổi lớp." };
+  const s = windowState(changeWindow);
+  if (s === "before") return { label: "Chưa mở đổi lớp", message: windowMessage("gửi yêu cầu đổi lớp", changeWindow) };
+  if (s === "closed") return { label: "Hết hạn đổi lớp", message: windowMessage("gửi yêu cầu đổi lớp", changeWindow) };
+  return null;
+}
 
 // Tóm tắt lịch một lớp: các ngày học và phòng (để sinh viên so sánh trước khi xin chuyển)
 function classSummary(id) {
@@ -29,12 +39,13 @@ function renderBanner() {
   const pending = request?.status === "pending";
   $("classChangeBtn").hidden = !me || pending;
   $("classChangeMenu").hidden = !me || pending;
-  // Hạn chót gửi yêu cầu: hết hạn thì khoá nút (huỷ yêu cầu đang chờ vẫn được)
-  const over = deadlinePassed();
+  // Ngoài khung giờ hoặc admin đang khoá: khoá nút (huỷ yêu cầu đang chờ vẫn được)
+  const shut = shutReason(), over = !!shut;
   $("classChangeBtn").disabled = over;
   $("classChangeMenu").disabled = over;
-  if (over) $("classChangeBtn").textContent = "Hết hạn đổi lớp";
-  $("classChangeBtn").title = over ? `Đã hết hạn gửi yêu cầu đổi lớp (${deadlineLabel()})` : `Hạn gửi yêu cầu: ${deadlineLabel()} (còn ${countdown()})`;
+  if (over) $("classChangeBtn").textContent = shut.label;
+  $("classChangeBtn").title = over ? shut.message
+    : changeWindow.end !== null ? `Hạn gửi yêu cầu: ${timeLabel(changeWindow.end)} (còn ${countdown(changeWindow.end)})` : "";
   if (!request || !CLASSES[request.to]) { box.hidden = true; return; }
   const to = CLASSES[request.to].name;
   const kind = request.status === "approved" ? "ok" : request.status === "rejected" ? "bad" : "wait";
@@ -66,7 +77,7 @@ async function save(value, errEl) {
 
 // Dialog: lớp hiện tại, chọn lớp muốn chuyển (thẻ có lịch tóm tắt), lý do. Cùng khung với dialog nhóm (toàn màn hình trên điện thoại).
 function openDialog() {
-  if (deadlinePassed()) { renderBanner(); return; }
+  if (shutReason()) { renderBanner(); return; }
   const others = Object.keys(CLASSES).filter(id => id !== me.classId);
   const dlg = el("dialog", "modal gp-dialog cc-dialog");
   const head = el("div", "modal-head");
@@ -108,14 +119,14 @@ function openDialog() {
   const submit = el("button", "btn btn-primary", "Gửi yêu cầu");
   submit.type = "submit";
   actions.append(err, cancel, submit);
-  form.prepend(deadlineBadge("đổi lớp"));
+  form.prepend(deadlineBadge("đổi lớp", changeWindow));
   form.append(pick, reasonField, note, actions);
   form.addEventListener("submit", async e => {
     e.preventDefault();
     const to = form.to?.value || others[0];
     const text = reason.value.trim().replace(/\s+/g, " ");
     if (text.length < 3) { err.textContent = "Ghi lý do xin đổi lớp."; reason.focus(); return; }
-    if (deadlinePassed()) { err.textContent = `Đã hết hạn gửi yêu cầu đổi lớp (${deadlineLabel()}).`; return; }
+    if (shutReason()) { err.textContent = shutReason().message; return; }
     submit.disabled = true;
     err.textContent = "";
     if (await save({ to, reason: text }, err)) dlg.close();
@@ -144,6 +155,12 @@ export function startClassChange(student) {
     request = doc.classRequest || null;
     renderBanner();
   }, e => console.warn(e.code || e));
-  const stopTick = onDeadlineTick(renderBanner); // khoá nút đúng hạn chót, cập nhật thời gian còn lại
-  return () => { stop(); stopTick(); me = null; request = null; $("classReqBanner").hidden = true; $("classChangeBtn").hidden = true; $("classChangeMenu").hidden = true; };
+  // Cấu hình admin đổi (khoá / mở, giờ mở / hết hạn) là cập nhật nút ngay
+  const stopCfg = watchDocument("schedule/config", cfg => {
+    changeOpen = cfg?.classChange !== false;
+    changeWindow = windowOf(cfg, "classChangeWindow");
+    renderBanner();
+  }, e => console.warn(e.code || e));
+  const stopTick = onWindowTick(() => changeWindow, renderBanner); // mở / khoá nút đúng giờ, cập nhật thời gian còn lại
+  return () => { stop(); stopCfg(); stopTick(); changeOpen = true; changeWindow = DEFAULT_WINDOW; me = null; request = null; $("classReqBanner").hidden = true; $("classChangeBtn").hidden = true; $("classChangeMenu").hidden = true; };
 }

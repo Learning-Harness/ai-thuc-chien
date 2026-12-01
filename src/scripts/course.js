@@ -41,7 +41,7 @@ export const CLASSES = {
 
 // Chỉ khi dev và bật VITE_DEMO_TODAY=1: dời Buổi 3 của mỗi lớp sang hôm nay, khung giờ quanh giờ hiện tại (giờ Việt Nam),
 // để thử giao diện điểm danh. Build production không có biến này nên lịch giữ nguyên.
-if (import.meta.env.DEV && import.meta.env.VITE_DEMO_TODAY === "1") {
+if (import.meta.env?.DEV && import.meta.env.VITE_DEMO_TODAY === "1") {
   const vn = new Date(Date.now() + 7 * 3600_000);
   const hh = h => `${String(Math.max(0, Math.min(23, h))).padStart(2, "0")}:00`;
   const hour = vn.getUTCHours();

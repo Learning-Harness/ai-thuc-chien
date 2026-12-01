@@ -1,0 +1,13 @@
+/* Khung thời gian bắt đầu / kết thúc (dialog cấu hình admin) */
+.tw { display: grid; gap: 8px; }
+.tw-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.tw-field { display: grid; gap: 4px; min-width: 0; }
+.tw-label { font-size: .8rem; font-weight: 600; color: var(--muted); }
+.tw-input { display: flex; min-width: 0; align-items: center; gap: 4px; padding: 0 4px 0 0; border: 1px solid var(--line); border-radius: 10px; background: var(--card, #fff); }
+.tw-input:focus-within { border-color: var(--orange); }
+.tw-input input { flex: 1; width: 100%; min-width: 0; padding: 8px 6px 8px 10px; border: 0; background: transparent; font: inherit; font-size: .9rem; outline: none; }
+.tw-clear { flex: none; padding: 4px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font: 600 .78rem var(--f-body); cursor: pointer; }
+.tw-clear:hover { background: #F5F1ED; color: var(--ink); }
+.tw-status { margin: 0; font-size: .82rem; color: var(--muted); }
+.tw-status.is-err { color: var(--err); }
+@media (max-width: 520px) { .tw-grid { grid-template-columns: 1fr; } }

@@ -4,6 +4,8 @@
 import { watchCollection, watchDocument, writeDocuments, replaceDocuments, deleteDocument } from "../lib/firebase.js";
 import { confirmDialog, wireDialog } from "../components/dialog.js";
 import { CLASSES } from "./course.js";
+import { timeWindowFields } from "../components/time-window.js";
+import { DEFAULT_WINDOW, windowOf, windowSummary } from "../lib/deadlines.js";
 import {
   GROUP_MAX, GROUP_MIN, memberKey, groupMembers, groupPending, groupSize, groupLeader, groupClass, DEFAULT_GROUP_CLASS, normalize, cleanStudentId,
   topicLabel, sortTopics, groupData, planGroupImport
@@ -14,8 +16,11 @@ const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls)
 const newId = () => crypto.randomUUID();
 
 let groups = [], topics = [], students = [];
-// Cấu hình nhóm ở schedule/config: groupCreation (false = sinh viên không tạo nhóm), groupLimits[lớp] (số nhóm tối đa)
-let creationOpen = true, groupLimits = {};
+// Cấu hình nhóm ở schedule/config: groupCreation (false = khoá sinh viên tạo nhóm ngay), groupWindow (giờ mở / hết hạn),
+// groupLimits[lớp] (số nhóm tối đa)
+let creationOpen = true, groupLimits = {}, groupWindow = DEFAULT_WINDOW;
+const groupWindowFields = timeWindowFields("group", $("groupConfigForm").creation);
+$("groupWindowFields").replaceWith(groupWindowFields.node);
 let classTab = ""; // lọc bảng nhóm theo lớp: "" = tất cả
 let byKey = new Map(); // memberKey → sinh viên
 const keyCache = new Map(); // email → memberKey
@@ -97,7 +102,7 @@ function render() {
     return `${c.short} ${n}${limit ? `/${limit}` : ""}`;
   }).join(" · ");
   $("groupSummary").textContent = `${groups.length} nhóm (${perClass}) · ${grouped.size} sinh viên có nhóm · ${free.length} chưa có nhóm` + (waiting ? ` · ${waiting} người chưa vào hệ thống` : "")
-    + (creationOpen ? "" : " · đang khoá sinh viên tạo nhóm");
+    + (creationOpen ? ` · tạo nhóm: ${windowSummary(groupWindow)}` : " · đang khoá sinh viên tạo nhóm");
   renderStudents();
   ctx.setBadge?.("nhom", String(groups.length));
   renderTopics();
@@ -344,6 +349,42 @@ async function moveGroupClass(g) {
   catch (err) { $("groupErr").textContent = `Không đổi lớp được: ${err.code || err.message}`; }
 }
 
+// Xếp mọi nhóm vào lớp mà đa số thành viên đang học (vd. sau khi chia lại lớp theo kỳ; nhóm cũ chưa ghi lớp đều tính là Modern AI).
+// Hoà hoặc chưa có thành viên trong hệ thống thì giữ lớp đang có. Chỉ ghi các nhóm đổi lớp.
+function planGroupClasses() {
+  return groups.map(g => {
+    const count = {};
+    groupMembers(g).forEach(m => { const c = byKey.get(m.key)?.classId; if (CLASSES[c]) count[c] = (count[c] || 0) + 1; });
+    const ranked = Object.entries(count).sort((a, b) => b[1] - a[1]);
+    const from = groupClass(g);
+    const to = !ranked.length || (ranked[1] && ranked[1][1] === ranked[0][1]) ? from : ranked[0][0];
+    const off = groupMembers(g).filter(m => byKey.get(m.key)?.classId !== to).length;
+    return { g, from, to, off };
+  }).filter(p => p.to !== p.from);
+}
+
+async function arrangeGroupClasses() {
+  const plan = planGroupClasses();
+  const mixed = plan.filter(p => p.off);
+  const ok = await confirmDialog({
+    title: "Xếp nhóm theo lớp?",
+    message: plan.length
+      ? `Mỗi nhóm vào lớp mà đa số thành viên đang học. ${plan.length} nhóm sẽ đổi lớp: `
+        + plan.map(p => `${p.g.name} (${CLASSES[p.from].short} → ${CLASSES[p.to].short})`).join("; ") + "."
+        + (mixed.length ? ` ${mixed.length} nhóm trong số đó còn thành viên học lớp kia; họ vẫn ở trong nhóm.` : "")
+      : "Mọi nhóm đã ở đúng lớp của đa số thành viên.",
+    confirmLabel: plan.length ? `Xếp lại ${plan.length} nhóm` : "Đóng",
+  });
+  if (!ok || !plan.length) return;
+  $("groupArrange").disabled = true;
+  try {
+    await replaceDocuments(plan.map(p => ({ path: `groups/${p.g.id}`, data: groupDoc(p.g, { ...groupData(p.g), classId: p.to }) })));
+    $("groupErr").textContent = "";
+  } catch (err) { $("groupErr").textContent = `Không xếp lớp được: ${err.code || err.message}`; }
+  finally { $("groupArrange").disabled = false; }
+}
+$("groupArrange").addEventListener("click", arrangeGroupClasses);
+
 async function removeGroup(g) {
   const ok = await confirmDialog({ title: "Xoá nhóm", message: `Xoá nhóm ${g.name}? Thành viên sẽ thành chưa có nhóm.`, confirmLabel: "Xoá", danger: true });
   if (!ok) return;
@@ -577,6 +618,7 @@ wireDialog($("addToGroupDialog"));
 function openGroupConfig() {
   const f = $("groupConfigForm");
   f.creation.checked = creationOpen;
+  groupWindowFields.set(groupWindow);
   $("groupConfigLimits").replaceChildren(...Object.entries(CLASSES).map(([id, c]) => {
     const n = groups.filter(g => groupClass(g) === id).length;
     const row = el("label", "cfg-limit");
@@ -594,6 +636,8 @@ $("groupConfigBtn").addEventListener("click", openGroupConfig);
 $("groupConfigForm").addEventListener("submit", async e => {
   e.preventDefault();
   const f = $("groupConfigForm");
+  const win = groupWindowFields.read();
+  if (win.error) { $("groupConfigErr").textContent = win.error; return; }
   const limits = {};
   for (const id of Object.keys(CLASSES)) {
     const raw = f[`limit-${id}`].value.trim();
@@ -605,7 +649,7 @@ $("groupConfigForm").addEventListener("submit", async e => {
   $("groupConfigSave").disabled = true;
   try {
     // merge: chỉ đổi cấu hình nhóm, giữ Zalo và buổi học của schedule/config
-    await writeDocuments([{ path: "schedule/config", data: { groupCreation: f.creation.checked, groupLimits: limits } }]);
+    await writeDocuments([{ path: "schedule/config", data: { groupCreation: f.creation.checked, groupWindow: win, groupLimits: limits } }]);
     $("groupConfigDialog").close();
   } catch (error) { $("groupConfigErr").textContent = `Không lưu được: ${error.code || error.message}`; }
   finally { $("groupConfigSave").disabled = false; }
@@ -621,6 +665,7 @@ export function startGroups(context = {}) {
     watchCollection("topics", list => { topics = list.map(t => ({ ...t, order: t.order ?? null })); render(); }, fail),
     watchDocument("schedule/config", cfg => {
       creationOpen = cfg?.groupCreation !== false;
+      groupWindow = windowOf(cfg, "groupWindow");
       groupLimits = Object.fromEntries(Object.keys(CLASSES).map(id => { const v = cfg?.groupLimits?.[id]; return [id, Number.isInteger(v) && v >= 1 ? v : null]; }));
       render();
     }, fail),

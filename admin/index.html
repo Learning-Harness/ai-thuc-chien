@@ -139,6 +139,7 @@
       <p class="muted" id="groupSummary" data-meta></p>
       <div class="tools" data-actions>
         <button class="btn btn-ghost" type="button" id="groupConfigBtn">Cấu hình</button>
+        <button class="btn btn-ghost" type="button" id="groupArrange" title="Đặt mỗi nhóm vào lớp mà đa số thành viên đang học">Xếp nhóm theo lớp</button>
         <button class="btn btn-ghost" type="button" id="groupTopicsBtn">Đề tài</button>
         <button class="btn btn-ghost" type="button" id="groupImportBtn">Nhập từ Sheet</button>
         <button class="btn btn-primary" type="button" id="groupAdd">Thêm nhóm</button>
@@ -226,7 +227,7 @@
         </form>
       </dialog>
 
-      <!-- Cấu hình nhóm (schedule/config): bật / tắt sinh viên tạo nhóm, số nhóm tối đa của từng lớp -->
+      <!-- Cấu hình nhóm (schedule/config): bật / tắt sinh viên tạo nhóm, giờ mở / hết hạn, số nhóm tối đa của từng lớp -->
       <dialog class="modal modal-sm" id="groupConfigDialog" aria-labelledby="groupConfigTitle">
         <form id="groupConfigForm" novalidate>
           <div class="modal-head">
@@ -236,8 +237,10 @@
           <label class="cfg-toggle">
             <input type="checkbox" name="creation" role="switch">
             <span class="cfg-toggle-ui" aria-hidden="true"></span>
-            <span class="cfg-toggle-text"><b>Cho phép sinh viên tạo nhóm</b><small>Tắt thì sinh viên không tạo nhóm mới được (vẫn xin vào nhóm còn chỗ được). Admin luôn tạo được.</small></span>
+            <span class="cfg-toggle-text"><b>Cho phép sinh viên tạo nhóm</b><small>Tắt là khoá ngay lập tức, kể cả đang trong khung giờ bên dưới (sinh viên vẫn xin vào nhóm còn chỗ được). Admin luôn tạo được.</small></span>
           </label>
+          <p class="cfg-h">Thời gian sinh viên tạo nhóm</p>
+          <div id="groupWindowFields"></div>
           <p class="cfg-h">Số nhóm tối đa của mỗi lớp</p>
           <div class="cfg-limits" id="groupConfigLimits"></div>
           <p class="muted cfg-note">Để trống là không giới hạn. Lớp đạt số nhóm tối đa thì sinh viên lớp đó không tạo thêm nhóm.</p>
@@ -287,6 +290,31 @@
 
     <div class="panel-page" id="pDoiLop" data-title="Đổi lớp" hidden>
       <p class="muted" id="ccSummary" data-meta></p>
+      <div class="tools" data-actions>
+        <button class="btn btn-ghost" type="button" id="ccConfigBtn">Cấu hình</button>
+      </div>
+
+      <!-- Cấu hình đổi lớp (schedule/config): classChange (false = khoá ngay), classChangeWindow (giờ mở / hết hạn) -->
+      <dialog class="modal modal-sm" id="ccConfigDialog" aria-labelledby="ccConfigTitle">
+        <form id="ccConfigForm" novalidate>
+          <div class="modal-head">
+            <h2 id="ccConfigTitle">Cấu hình đổi lớp</h2>
+            <button class="btn btn-ghost btn-sm" type="button" data-close>Đóng</button>
+          </div>
+          <label class="cfg-toggle">
+            <input type="checkbox" name="open" role="switch">
+            <span class="cfg-toggle-ui" aria-hidden="true"></span>
+            <span class="cfg-toggle-text"><b>Cho phép sinh viên xin đổi lớp</b><small>Tắt là khoá ngay lập tức, kể cả đang trong khung giờ bên dưới. Yêu cầu đang chờ vẫn duyệt được; sinh viên vẫn huỷ được yêu cầu của mình.</small></span>
+          </label>
+          <p class="cfg-h">Thời gian gửi yêu cầu đổi lớp</p>
+          <div id="ccWindowFields"></div>
+          <p class="err" id="ccConfigErr" role="alert"></p>
+          <div class="modal-actions">
+            <button class="btn btn-ghost" type="button" data-close>Huỷ</button>
+            <button class="btn btn-primary" type="submit" id="ccConfigSave">Lưu</button>
+          </div>
+        </form>
+      </dialog>
       <div class="seg" id="ccTabs" role="tablist" aria-label="Lọc yêu cầu đổi lớp">
         <button class="seg-btn" type="button" role="tab" data-tab="pending">Chờ duyệt <span class="seg-n" id="ccPendingN">0</span></button>
         <button class="seg-btn" type="button" role="tab" data-tab="done">Đã xử lý <span class="seg-n" id="ccDoneN">0</span></button>

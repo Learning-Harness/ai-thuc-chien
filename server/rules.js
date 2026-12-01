@@ -32,12 +32,21 @@ const getField = (d, k, fallback) => d && Object.hasOwn(d, k) ? d[k] : fallback;
 export const memberKey = email => createHash("sha256").update(String(email).toLowerCase()).digest("hex").slice(0, 24);
 export const GROUP_MAX = 6;
 export const GROUP_MIN = 4; // sinh viên tạo nhóm phải có đủ số người này
-// Hạn chót sinh viên tạo nhóm và gửi yêu cầu đổi lớp (giờ Việt Nam). Giữ khớp src/lib/deadlines.js.
 // Hai lớp; nhóm chưa ghi lớp (tạo trước khi chia nhóm theo lớp) thuộc DEFAULT_GROUP_CLASS. Khớp groupClass trong src/lib/groups.js.
 export const CLASS_IDS = ["modern", "harness"];
 export const DEFAULT_GROUP_CLASS = "modern";
 export const groupClass = g => (CLASS_IDS.includes(g?.classId) ? g.classId : DEFAULT_GROUP_CLASS);
+// Khung thời gian sinh viên tạo nhóm / gửi yêu cầu đổi lớp: schedule/config.groupWindow / classChangeWindow = { start, end }
+// (ms giờ server; null = không giới hạn phía đó). Chưa cấu hình thì chỉ có hạn chót mặc định STUDENT_DEADLINE (17:00 02/12, giờ Việt Nam).
+// Giữ khớp src/lib/deadlines.js.
 export const STUDENT_DEADLINE = Date.parse("2026-12-02T17:00:00+07:00");
+export const DEFAULT_WINDOW = { start: null, end: STUDENT_DEADLINE };
+const msOrNull = v => (Number.isFinite(v) ? v : null);
+export const windowOf = (cfg, key) => {
+  const w = cfg?.[key];
+  return w && typeof w === "object" ? { start: msOrNull(w.start), end: msOrNull(w.end) } : DEFAULT_WINDOW;
+};
+export const inWindow = (w, t) => (w.start === null || t >= w.start) && (w.end === null || t < w.end);
 // Bỏ dấu, chữ thường, gộp khoảng trắng (khớp normalize trong src/lib/groups.js): so tên nhóm, đề tài không phụ thuộc cách gõ
 export const normalize = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D")
   .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -168,9 +177,11 @@ export function makeRules(store) {
     const canManage = (g, key) => g.members?.[key] != null && leaderOf(g) === key;
     const stampOk = changed => !changed.includes("updatedAt") || serverTime(d.updatedAt);
 
-    // Cấu hình nhóm ở schedule/config: groupCreation (false = tắt tạo nhóm), groupLimits[lớp] (số nhóm tối đa của lớp, ≥ 1)
+    // Cấu hình ở schedule/config: groupCreation (false = khoá tạo nhóm ngay), groupWindow (giờ mở / hết hạn tạo nhóm),
+    // groupLimits[lớp] (số nhóm tối đa của lớp, ≥ 1); classChange (false = khoá gửi yêu cầu đổi lớp ngay), classChangeWindow
     const groupConfig = () => store.get("schedule", "config") || {};
-    const creationOpen = () => groupConfig().groupCreation !== false;
+    const creationOpen = () => groupConfig().groupCreation !== false && inWindow(windowOf(groupConfig(), "groupWindow"), time);
+    const classChangeOpen = () => groupConfig().classChange !== false && inWindow(windowOf(groupConfig(), "classChangeWindow"), time);
     const limitOf = cls => { const v = groupConfig().groupLimits?.[cls]; return Number.isInteger(v) && v >= 1 ? v : null; };
     const underGroupLimit = cls => limitOf(cls) === null || store.all("groups").filter(([, g]) => groupClass(g) === cls).length < limitOf(cls);
     // Sinh viên tạo nhóm kèm các bạn cùng nhóm: đủ GROUP_MIN–GROUP_MAX người, có chính mình, ai cũng chưa có nhóm
@@ -183,7 +194,6 @@ export function makeRules(store) {
       && deepEqual(d.members[myKey()], myMember())
       && keys(d.members).every(k => addable(k, d.members[k], d.classId))
       && serverTime(d.createdAt) && stampOk(keys(d))
-      && time < STUDENT_DEADLINE
       && creationOpen() && underGroupLimit(d.classId);
 
     const studentUpdatesGroup = () => {
@@ -244,7 +254,7 @@ export function makeRules(store) {
       && CLASS_IDS.includes(v.to) && v.to !== getField(old, "classId", null)
       && isStr(v.reason) && len(v.reason.trim()) >= 3 && len(v.reason) <= 500
       && v.status === "pending" && serverTime(v.createdAt)
-      && time < STUDENT_DEADLINE); // huỷ (null) thì không giới hạn thời gian
+      && classChangeOpen()); // huỷ (null) thì không giới hạn thời gian
 
     const rules = {
       // Form đăng ký công khai đã gỡ khỏi trang; chỉ admin đọc/xoá dữ liệu cũ

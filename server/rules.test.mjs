@@ -445,6 +445,34 @@ test("sau hạn chót: sinh viên không tạo nhóm, không gửi yêu cầu đ
   late.write(owner, [{ path: "groups/gAdmin", kind: "set", data: { name: "Nhóm admin", topicId: null, members: {}, createdAt: SERVER, updatedAt: SERVER } }]);
 });
 
+test("khung giờ admin cấu hình: tạo nhóm / đổi lớp chỉ trong [start, end); khoá ngay bằng groupCreation / classChange = false", () => {
+  const { store } = groupSetup();
+  const now = Date.parse("2026-12-05T09:00:00+07:00");
+  const at = createCore(store, { now: () => now });
+  const cfg = extra => store.commit([{ col: "schedule", id: "config", data: { ...store.get("schedule", "config"), ...extra } }]);
+  const ask = () => at.write(student, [{ path: `students/${student.email}`, kind: "update", data: { classRequest: { to: "harness", reason: "Trùng lịch", status: "pending", createdAt: SERVER } } }]);
+  // mặc định (chưa cấu hình) hạn chót 17:00 02/12 đã qua
+  denied(() => at.write(student, [newGroup(student)]));
+  denied(ask);
+  // chưa đến giờ mở
+  cfg({ groupWindow: { start: now + 60_000, end: null }, classChangeWindow: { start: now + 60_000, end: null } });
+  denied(() => at.write(student, [newGroup(student)]));
+  denied(ask);
+  // đã hết hạn
+  cfg({ groupWindow: { start: null, end: now }, classChangeWindow: { start: null, end: now } });
+  denied(() => at.write(student, [newGroup(student)]));
+  denied(ask);
+  // đang trong khung nhưng admin khoá ngay
+  cfg({ groupWindow: { start: now - 1, end: now + 1 }, classChangeWindow: { start: null, end: null }, groupCreation: false, classChange: false });
+  denied(() => at.write(student, [newGroup(student)]));
+  denied(ask);
+  denied(() => at.write(student, [{ path: "schedule/config", kind: "merge", data: { classChange: true } }]));
+  // mở lại
+  cfg({ groupCreation: true, classChange: true });
+  at.write(student, [newGroup(student)]);
+  ask();
+});
+
 test("nhóm theo lớp: tạo / thêm / xin vào chỉ trong lớp mình; giới hạn mỗi lớp; tắt tạo nhóm", () => {
   const { core, store } = groupSetup();
   const harnessStudent = { uid: "h1", email: "h1@example.test", emailVerified: true };

@@ -1,7 +1,9 @@
 // Mục Đổi lớp (chỉ admin): duyệt yêu cầu xin đổi lớp của sinh viên (students/{email}.classRequest, gửi từ /lich).
 // Duyệt thì đổi classId sang lớp xin chuyển; từ chối thì chỉ ghi kết quả. Sinh viên thấy kết quả ngay trên /lich.
-import { watchCollection, reviewClassRequest } from "../lib/firebase.js";
-import { confirmDialog } from "../components/dialog.js";
+import { watchCollection, watchDocument, writeDocuments, reviewClassRequest } from "../lib/firebase.js";
+import { confirmDialog, wireDialog } from "../components/dialog.js";
+import { timeWindowFields } from "../components/time-window.js";
+import { DEFAULT_WINDOW, windowOf, windowSummary } from "../lib/deadlines.js";
 import { CLASSES } from "./course.js";
 
 const $ = id => document.getElementById(id);
@@ -11,6 +13,10 @@ const fmt = ts => ms(ts) ? new Date(ms(ts)).toLocaleString("vi-VN", { dateStyle:
 const classChip = id => el("span", `chip cc-chip cc-${id || "none"}`, CLASSES[id]?.short || "Chưa xếp lớp");
 
 let rows = [], tab = "pending", ctx = {}, me = "";
+// Cấu hình ở schedule/config: classChange (false = khoá sinh viên gửi yêu cầu ngay), classChangeWindow (giờ mở / hết hạn)
+let changeOpen = true, changeWindow = DEFAULT_WINDOW;
+const windowFields = timeWindowFields("cc", $("ccConfigForm").open);
+$("ccWindowFields").replaceWith(windowFields.node);
 
 function render() {
   const pending = rows.filter(s => s.classRequest.status === "pending").sort((a, b) => ms(a.classRequest.createdAt) - ms(b.classRequest.createdAt));
@@ -18,7 +24,8 @@ function render() {
   $("ccPendingN").textContent = pending.length;
   $("ccDoneN").textContent = done.length;
   $("ccPendingN").parentElement.classList.toggle("is-warn", pending.length > 0);
-  $("ccSummary").textContent = pending.length ? `${pending.length} yêu cầu đang chờ duyệt` : "Không có yêu cầu nào đang chờ";
+  $("ccSummary").textContent = (pending.length ? `${pending.length} yêu cầu đang chờ duyệt` : "Không có yêu cầu nào đang chờ")
+    + ` · sinh viên xin đổi lớp: ${changeOpen ? windowSummary(changeWindow) : "đang khoá"}`;
   ctx.setBadge?.("doi-lop", pending.length ? String(pending.length) : "");
   document.querySelectorAll("#ccTabs .seg-btn").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.tab === tab)));
   $("ccLastCol").textContent = tab === "pending" ? "Thao tác" : "Kết quả";
@@ -70,6 +77,28 @@ async function decide(s, approved, button) {
   catch (e) { console.error(e); $("ccErr").textContent = `Không lưu được: ${e.code || e.message}`; button.disabled = false; }
 }
 
+function openConfig() {
+  const f = $("ccConfigForm");
+  f.open.checked = changeOpen;
+  windowFields.set(changeWindow);
+  $("ccConfigErr").textContent = "";
+  $("ccConfigDialog").showModal();
+}
+$("ccConfigBtn").addEventListener("click", openConfig);
+$("ccConfigForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const win = windowFields.read();
+  if (win.error) { $("ccConfigErr").textContent = win.error; return; }
+  $("ccConfigSave").disabled = true;
+  try {
+    // merge: chỉ đổi cấu hình đổi lớp, giữ phần còn lại của schedule/config
+    await writeDocuments([{ path: "schedule/config", data: { classChange: $("ccConfigForm").open.checked, classChangeWindow: win } }]);
+    $("ccConfigDialog").close();
+  } catch (error) { $("ccConfigErr").textContent = `Không lưu được: ${error.code || error.message}`; }
+  finally { $("ccConfigSave").disabled = false; }
+});
+wireDialog($("ccConfigDialog"));
+
 $("ccTabs").addEventListener("click", e => { const b = e.target.closest(".seg-btn"); if (b) { tab = b.dataset.tab; render(); } });
 
 export function startClassRequests(context) {
@@ -77,5 +106,10 @@ export function startClassRequests(context) {
   me = String(context.email || "").toLowerCase();
   const stop = watchCollection("students", list => { rows = list.filter(s => s.classRequest && CLASSES[s.classRequest.to]); render(); },
     e => { $("ccErr").textContent = `Không tải được: ${e.code || e.message}`; });
-  return () => { stop(); rows = []; };
+  const stopCfg = watchDocument("schedule/config", cfg => {
+    changeOpen = cfg?.classChange !== false;
+    changeWindow = windowOf(cfg, "classChangeWindow");
+    render();
+  }, e => { $("ccErr").textContent = `Không tải được cấu hình: ${e.code || e.message}`; });
+  return () => { stop(); stopCfg(); rows = []; };
 }
