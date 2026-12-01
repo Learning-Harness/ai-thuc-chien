@@ -5,7 +5,6 @@ import {
   watchAttendanceCurrent, watchAttendanceSessions, watchClassAttendanceRecords, watchClassAttendanceSessions, watchClassStudents, watchEachClass
 } from "../lib/firebase.js";
 import { attendanceCode, attendanceQrPayload, bestRecordByStudent, formatAttendanceTime } from "../lib/attendance.js";
-import { wireDialog } from "../components/dialog.js";
 import { CLASSES } from "./course.js";
 
 import "mapbox-gl/dist/mapbox-gl.css";
@@ -16,8 +15,12 @@ const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_ACCESS_TOKEN;
 const DEFAULT_FPT_HCM_CENTER = { latitude: 10.84142, longitude: 106.81004 };
 // Phiên mở tối đa 15 phút rồi tự kết thúc (trang admin/giảng viên đang mở sẽ đóng phiên khi hết giờ)
 const SESSION_MINUTES = 15;
-// Lý do lưu kèm khi giảng viên bấm "Có mặt" (rules yêu cầu có lý do; không bắt giảng viên gõ)
+// Lý do tự ghi kèm mỗi thao tác (rules yêu cầu có lý do; giảng viên không phải gõ, bấm là ghi ngay)
 const MANUAL_REASON = "Giảng viên ghi có mặt";
+const REVIEW_REASON = { excused: "Giảng viên duyệt ngoại lệ", rejected: "Giảng viên đánh dấu vắng mặt" };
+const RETRY_REASON = "Giảng viên cho quét lại";
+const AUTO_REASONS = new Set([MANUAL_REASON, RETRY_REASON, ...Object.values(REVIEW_REASON)]);
+const GPS_LABEL = { inside: "QR", outside: "Ngoài khu vực", poor_accuracy: "GPS kém", unavailable: "Không có GPS" };
 // Ngày hôm nay theo giờ Việt Nam (YYYY-MM-DD); buổi có ngày sau hôm nay chưa cho mở phiên hay điểm danh tay
 const todayVN = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
 const isFutureSession = session => !!session && session.date > todayVN();
@@ -25,59 +28,6 @@ const mmss = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math
 // Lọc bảng điểm danh theo tên, email hoặc MSSV (không dấu, không phân biệt hoa thường)
 const fold = value => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[đĐ]/g, "d").toLowerCase();
 const el = (tag, cls, text) => { const node = document.createElement(tag); if (cls) node.className = cls; if (text != null) node.textContent = text; return node; };
-let reasonDialogReady = false;
-let reasonDialogResolve = null;
-
-function bindReasonDialog() {
-  if (reasonDialogReady) return;
-  const dialog = $("attendanceReasonDialog");
-  const form = $("attendanceReasonForm");
-  const input = $("attendanceReasonInput");
-  const error = $("attendanceReasonError");
-  wireDialog(dialog);
-  dialog.addEventListener("close", () => {
-    const resolve = reasonDialogResolve;
-    reasonDialogResolve = null;
-    resolve?.(null);
-  });
-  form.addEventListener("submit", event => {
-    event.preventDefault();
-    const reason = input.value.trim();
-    if (reason.length < 5) {
-      error.textContent = "Vui lòng nhập ít nhất 5 ký tự.";
-      input.setAttribute("aria-invalid", "true");
-      input.focus();
-      return;
-    }
-    const resolve = reasonDialogResolve;
-    reasonDialogResolve = null;
-    dialog.close();
-    resolve?.(reason);
-  });
-  input.addEventListener("input", () => {
-    error.textContent = "";
-    input.removeAttribute("aria-invalid");
-  });
-  reasonDialogReady = true;
-}
-
-function requestAttendanceReason({ title, description, confirmLabel }) {
-  bindReasonDialog();
-  const dialog = $("attendanceReasonDialog");
-  if (dialog.open) return Promise.resolve(null);
-  $("attendanceReasonTitle").textContent = title;
-  $("attendanceReasonDescription").textContent = description;
-  $("attendanceReasonSubmit").textContent = confirmLabel;
-  $("attendanceReasonInput").value = "";
-  $("attendanceReasonInput").removeAttribute("aria-invalid");
-  $("attendanceReasonError").textContent = "";
-  return new Promise(resolve => {
-    reasonDialogResolve = resolve;
-    dialog.showModal();
-    requestAnimationFrame(() => $("attendanceReasonInput").focus());
-  });
-}
-
 function dateLabel(iso) {
   const [year, month, day] = iso.split("-");
   return `${day}/${month}/${year}`;
@@ -452,83 +402,85 @@ export function startAttendanceAdmin(user, classIds = null) {
     if (sessionSelect.dataset.key !== sessionKey) sessionSelect.dataset.key = sessionKey;
   }
 
+  // Mỗi sinh viên một hàng (trên điện thoại là một thẻ): tên + email/MSSV, trạng thái, giờ ghi nhận, nút bấm là ghi ngay
+  function statusOf(record) {
+    if (!record) return ["missing", "Chưa điểm danh"];
+    if (record.retryAllowed) return ["retry", "Chờ quét lại"];
+    return { present: ["present", "Có mặt"], excused: ["excused", "Ngoại lệ"], rejected: ["rejected", "Vắng / bị từ chối"] }[record.status] || ["rejected", record.status];
+  }
+
+  function actionButton(label, cls, onClick) {
+    const button = el("button", `btn btn-sm ${cls}`, label);
+    button.type = "button";
+    button.addEventListener("click", () => onClick(button));
+    return button;
+  }
+
+  function recordRow(student, record, { name, email, studentId }) {
+    const tr = document.createElement("tr");
+    if (!record) tr.className = "attendance-row-missing";
+    const who = el("td", "att-who");
+    who.append(el("b", null, name || "—"), el("small", null, [studentId, email].filter(Boolean).join(" · ")));
+    const [kind, label] = statusOf(record);
+    const result = el("td", "att-result");
+    result.append(el("span", `att-status att-status-${kind}`, label));
+    if (record) {
+      const how = record.gpsResult === "manual" ? "Điểm danh tay"
+        : record.accuracyMeters == null ? (GPS_LABEL[record.gpsResult] || "") : `${GPS_LABEL[record.gpsResult] || "QR"} · ±${Math.round(record.accuracyMeters)} m`;
+      if (how) result.append(el("small", "attendance-review-note", how));
+      if (record.reviewReason && !AUTO_REASONS.has(record.reviewReason)) result.append(el("small", "attendance-review-note", record.reviewReason));
+      if (record.retryHistory?.length) {
+        const details = document.createElement("details");
+        details.className = "attendance-retry-history";
+        details.append(el("summary", null, `${record.retryHistory.length} lần quét trước`));
+        const list = document.createElement("ul");
+        record.retryHistory.forEach(attempt => list.append(el("li", null, `Lần ${attempt.attempt}: ${attempt.status === "present" ? "Có mặt" : "Bị từ chối"} · ${formatAttendanceTime(attempt.submittedAt)}`)));
+        details.append(list);
+        result.append(details);
+      }
+    }
+    const time = el("td", "att-time", record ? formatAttendanceTime(record.submittedAt) : "");
+    const action = el("td", "att-act");
+    if (!record) {
+      const button = actionButton("Có mặt", "btn-primary", b => markManual(student, b));
+      button.disabled = !manualTargetSession();
+      action.append(button);
+    } else {
+      const sessionIsActive = current?.active === true && current.sessionId === record.sessionId;
+      // Bản ghi của lần mở trước trong khi buổi đã được mở lại: sinh viên chỉ cần quét QR của phiên mới
+      const reopened = current?.active === true && !sessionIsActive && watchedSessionIds.includes(current.sessionId);
+      if (record.status === "rejected") action.append(actionButton("Có mặt", "btn-primary", b => markPresent(record, b)), actionButton("Ngoại lệ", "btn-ghost", b => reviewRecord(record, "excused", b)));
+      else action.append(actionButton("Vắng", "btn-ghost att-btn-absent", b => reviewRecord(record, "rejected", b)));
+      if (!reopened && sessionIsActive && ["rejected", "excused"].includes(record.status)) {
+        const retry = actionButton(record.retryAllowed ? "Chờ quét" : "Quét lại", "btn-ghost", b => grantRetry(record, b));
+        retry.disabled = !!record.retryAllowed;
+        action.append(retry);
+      }
+    }
+    tr.append(who, result, time, action);
+    return tr;
+  }
+
   function renderRecords() {
     const tbody = $("attendanceRows");
     const records = classRecords.filter(record => watchedSessionIds.includes(record.sessionId));
     const query = fold($("attendanceSearch").value.trim());
     const studentByEmail = new Map(classStudents.map(student => [String(student.email || student.id).toLowerCase(), student]));
-    const matches = (name, email) => !query || fold(`${name} ${email} ${studentByEmail.get(String(email || "").toLowerCase())?.studentId || ""}`).includes(query);
+    const sidOf = email => studentByEmail.get(String(email || "").toLowerCase())?.studentId || "";
+    const matches = (name, email) => !query || fold(`${name} ${email} ${sidOf(email)}`).includes(query);
     const allShown = [...bestRecordByStudent(records).values()];
     const shown = allShown.filter(record => matches(record.studentName, record.studentEmail));
-    tbody.replaceChildren(...shown.map(record => {
-      const tr = document.createElement("tr");
-      const outcome = record.retryAllowed
-        ? "Được điểm danh lại · chờ sinh viên quét"
-        : record.status === "present" ? "Có mặt" : record.status === "excused" ? "Ngoại lệ đã duyệt" : "Bị từ chối";
-      [record.studentName || "—", record.studentEmail || "—"].forEach(value => tr.append(el("td", null, value)));
-      const result = el("td");
-      result.append(el("span", null, `${outcome} · ${record.gpsResult === "manual" ? "Điểm danh tay" : record.gpsResult || "—"}`));
-      if (record.reviewReason) result.append(el("small", "attendance-review-note", record.reviewReason));
-      if (record.retryHistory?.length) {
-        const details = document.createElement("details");
-        details.className = "attendance-retry-history";
-        details.append(el("summary", null, `Lịch sử ${record.retryHistory.length} lần trước`));
-        const list = document.createElement("ul");
-        record.retryHistory.forEach(attempt => list.append(el("li", null, `Lần ${attempt.attempt}: ${attempt.status === "present" ? "Có mặt" : "Bị từ chối"} · ${attempt.gpsResult || "—"} · sai số ${attempt.accuracyMeters == null ? "không có" : Math.round(attempt.accuracyMeters) + " m"} · ${formatAttendanceTime(attempt.submittedAt)}${attempt.retryReason ? " · " + attempt.retryReason : ""}`)));
-        details.append(list);
-        result.append(details);
-      }
-      tr.append(result);
-      [record.accuracyMeters == null ? "Không có" : `${Math.round(record.accuracyMeters)} m`, formatAttendanceTime(record.submittedAt)].forEach(value => tr.append(el("td", null, value)));
-      const action = el("td");
-      const sessionIsActive = current?.active === true && current.sessionId === record.sessionId;
-      // Bản ghi của lần mở trước trong khi buổi đã được mở lại: sinh viên chỉ cần quét QR của phiên mới
-      const reopened = current?.active === true && !sessionIsActive && watchedSessionIds.includes(current.sessionId);
-      // Bấm "Có mặt" là ghi luôn, không cần mở phiên (sinh viên bị từ chối GPS hoặc đã bị đánh dấu vắng)
-      if (record.status === "rejected") {
-        const present = el("button", "btn btn-primary btn-sm", "Có mặt");
-        present.type = "button";
-        present.addEventListener("click", () => markPresent(record, present));
-        action.append(present);
-      }
-      if (!reopened && sessionIsActive && ["rejected", "excused"].includes(record.status)) {
-        const retry = el("button", "btn btn-ghost btn-sm", record.retryAllowed ? "Đã cho phép · chờ quét" : "Cho quét lại");
-        retry.type = "button";
-        retry.disabled = !!record.retryAllowed;
-        retry.addEventListener("click", () => grantRetry(record, retry));
-        action.append(retry);
-      }
-      const button = el("button", "btn btn-ghost btn-sm", record.status === "rejected" ? "Duyệt ngoại lệ" : "Đánh dấu vắng mặt");
-      button.type = "button";
-      button.addEventListener("click", () => reviewRecord(record));
-      action.append(button);
-      tr.append(action);
-      return tr;
-    }));
+    tbody.replaceChildren(...shown.map(record => recordRow(null, record, { name: record.studentName, email: record.studentEmail, studentId: sidOf(record.studentEmail) })));
     const recorded = new Set(allShown.map(record => String(record.studentEmail || "").toLowerCase()));
     const missing = classStudents
       .filter(student => !recorded.has(String(student.email || student.id).toLowerCase()))
       .filter(student => matches(student.name, student.email || student.id))
       .sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "vi"));
-    const target = manualTargetSession();
-    tbody.append(...missing.map(student => {
-      const tr = document.createElement("tr");
-      tr.className = "attendance-row-missing";
-      [student.name || "—", student.email || student.id].forEach(value => tr.append(el("td", null, value)));
-      tr.append(el("td", "muted", "Chưa điểm danh"), el("td", null, "—"), el("td", null, "—"));
-      const action = el("td");
-      const button = el("button", "btn btn-primary btn-sm", "Có mặt");
-      button.type = "button";
-      button.title = "Ghi có mặt ngay (điểm danh tay, không cần mở phiên)";
-      button.disabled = !target;
-      button.addEventListener("click", () => markManual(student, button));
-      action.append(button);
-      tr.append(action);
-      return tr;
-    }));
+    // Chưa điểm danh lên đầu để giảng viên bấm nhanh
+    tbody.prepend(...missing.map(student => recordRow(student, null, { name: student.name, email: student.email || student.id, studentId: student.studentId })));
     if (!shown.length && !missing.length) {
       const tr = document.createElement("tr"), td = el("td", "muted", query ? "Không có sinh viên khớp tìm kiếm." : "Lớp chưa có sinh viên.");
-      td.colSpan = 6; tr.append(td); tbody.append(tr);
+      td.colSpan = 4; tr.append(td); tbody.append(tr);
     }
   }
 
@@ -563,7 +515,7 @@ export function startAttendanceAdmin(user, classIds = null) {
         status: "present", gpsResult: "manual", accuracyMeters: null, attemptCount: 1, retryAllowed: false,
         reviewReason: reason, reviewedBy: String(user?.email || "").toLowerCase()
       });
-      err.textContent = `Đã điểm danh tay cho ${student.name || email}.`;
+      err.textContent = "";
     } catch (e) {
       button.disabled = false;
       err.textContent = `Không điểm danh tay được: ${e.code || e.message}`;
@@ -580,31 +532,27 @@ export function startAttendanceAdmin(user, classIds = null) {
         reviewedBy: String(user?.email || "").toLowerCase(),
         retryAllowed: false
       });
-      err.textContent = `Đã ghi có mặt cho ${record.studentName || record.studentEmail}.`;
+      err.textContent = "";
     } catch (e) {
       button.disabled = false;
       err.textContent = `Không ghi có mặt được: ${e.code || e.message}`;
     }
   }
 
-  async function reviewRecord(record) {
-    const nextStatus = record.status === "rejected" ? "excused" : "rejected";
-    const action = nextStatus === "excused" ? "duyệt ngoại lệ" : "đánh dấu sinh viên vắng mặt";
-    const reason = await requestAttendanceReason({
-      title: nextStatus === "excused" ? "Duyệt ngoại lệ" : "Đánh dấu vắng mặt",
-      description: `Nhập lý do ${action}. Lý do sẽ được lưu cùng bản ghi.`,
-      confirmLabel: nextStatus === "excused" ? "Duyệt ngoại lệ" : "Đánh dấu vắng mặt"
-    });
-    if (reason == null) return;
+  async function reviewRecord(record, nextStatus, button) {
+    button.disabled = true;
     try {
       await reviewAttendanceRecord(record.id, {
         status: nextStatus,
-        reviewReason: reason,
+        reviewReason: REVIEW_REASON[nextStatus],
         reviewedBy: String(user?.email || "").toLowerCase(),
         retryAllowed: false
       });
-      err.textContent = "Đã lưu điều chỉnh kèm lý do.";
-    } catch (e) { err.textContent = `Không sửa được bản ghi: ${e.code || e.message}`; }
+      err.textContent = "";
+    } catch (e) {
+      button.disabled = false;
+      err.textContent = `Không sửa được bản ghi: ${e.code || e.message}`;
+    }
   }
 
   async function grantRetry(record, button) {
@@ -613,12 +561,7 @@ export function startAttendanceAdmin(user, classIds = null) {
       err.textContent = "Hãy mở đúng phiên điểm danh để sinh viên có QR đang hoạt động và quét lại.";
       return;
     }
-    const reason = await requestAttendanceReason({
-      title: "Cho phép điểm danh lại",
-      description: `Cấp một lượt quét QR mới cho ${record.studentName || record.studentEmail}. Nhập lý do để lưu vào lịch sử.`,
-      confirmLabel: "Cho điểm danh lại"
-    });
-    if (reason == null) return;
+    const reason = RETRY_REASON;
     if (button) button.disabled = true;
     err.textContent = "Đang cấp lượt điểm danh lại…";
     const attemptCount = Math.max(1, Number(record.attemptCount) || 1);

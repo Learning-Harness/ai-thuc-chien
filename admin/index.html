@@ -142,6 +142,7 @@
         <button class="btn btn-ghost" type="button" id="groupImportBtn">Nhập từ Sheet</button>
         <button class="btn btn-primary" type="button" id="groupAdd">Thêm nhóm</button>
       </div>
+      <input class="group-search group-table-search" id="groupSearch" type="search" placeholder="Tìm nhóm, thành viên, MSSV hoặc đề tài…" aria-label="Tìm nhóm" autocomplete="off">
       <p class="err" id="groupErr" role="alert"></p>
       <div class="table-wrap">
         <table class="group-table">
@@ -165,10 +166,8 @@
             <label class="fld span-2">Đề tài <select name="topicId" id="groupTopicSelect"></select></label>
             <div class="fld span-2"><span>Thành viên <small class="muted" id="groupMemberCount"></small></span>
               <ul class="group-edit-list" id="groupMemberList"></ul>
-              <div class="group-add-row">
-                <select id="groupMemberPick" aria-label="Thêm sinh viên vào nhóm"></select>
-                <button class="btn btn-ghost btn-sm" type="button" id="groupMemberAdd">Thêm</button>
-              </div>
+              <input class="group-search" id="groupMemberSearch" type="search" placeholder="Thêm thành viên: gõ tên, MSSV hoặc email…" aria-label="Tìm sinh viên để thêm vào nhóm" autocomplete="off">
+              <ul class="group-edit-list group-pick-list" id="groupMemberResults"></ul>
             </div>
           </div>
           <p class="err" id="groupFormErr" role="alert"></p>
@@ -293,30 +292,12 @@
         <p class="muted attendance-records-meta" id="attendanceRecordsMeta"></p>
         <input class="attendance-report-search attendance-search" id="attendanceSearch" type="search" placeholder="Tìm sinh viên theo tên, email hoặc MSSV…" aria-label="Tìm sinh viên trong bảng điểm danh" autocomplete="off">
         <div class="table-wrap">
-          <table>
-            <thead><tr><th>Sinh viên</th><th>Email</th><th>Kết quả</th><th>Sai số GPS</th><th>Ghi nhận lúc</th><th></th></tr></thead>
+          <table class="attendance-table">
+            <thead><tr><th>Sinh viên</th><th>Kết quả</th><th>Ghi nhận lúc</th><th><span class="sr-only">Thao tác</span></th></tr></thead>
             <tbody id="attendanceRows"></tbody>
           </table>
         </div>
       </div>
-
-      <dialog class="modal modal-sm attendance-reason-dialog" id="attendanceReasonDialog" aria-labelledby="attendanceReasonTitle" aria-describedby="attendanceReasonDescription">
-        <form id="attendanceReasonForm" novalidate>
-          <div class="attendance-reason-mark" aria-hidden="true">!</div>
-          <div class="modal-head attendance-reason-head">
-            <div><p class="camera-kicker">GHI NHẬN QUẢN TRỊ</p><h2 id="attendanceReasonTitle">Nhập lý do</h2></div>
-            <button class="camera-close attendance-reason-close" type="button" data-close aria-label="Đóng">×</button>
-          </div>
-          <p class="modal-msg" id="attendanceReasonDescription"></p>
-          <label class="fld attendance-reason-label" for="attendanceReasonInput">Lý do <span>Bắt buộc</span></label>
-          <textarea id="attendanceReasonInput" rows="4" maxlength="500" placeholder="Nhập lý do, tối thiểu 5 ký tự"></textarea>
-          <p class="err attendance-reason-error" id="attendanceReasonError" role="alert"></p>
-          <div class="modal-actions">
-            <button class="btn btn-ghost" type="button" data-close>Hủy</button>
-            <button class="btn btn-primary" id="attendanceReasonSubmit" type="submit">Xác nhận</button>
-          </div>
-        </form>
-      </dialog>
 
       <div id="attendanceReportView" role="tabpanel" aria-labelledby="attendanceTabReport" hidden>
       <p class="err" id="attendanceReportErr" role="alert"></p>

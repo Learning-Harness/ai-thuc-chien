@@ -29,8 +29,12 @@ async function refreshKeys() {
   byKey = new Map(students.map(s => [keyCache.get(s.id), s]));
 }
 
+// Ô tìm trên bảng nhóm: theo tên nhóm, đề tài, tên thành viên hoặc MSSV
+const groupText = g => normalize([g.name, topicLabel(topicOf(g.topicId)), ...groupMembers(g).flatMap(m => [m.name, m.studentId]), ...groupPending(g).flatMap(p => [p.name, p.studentId])].join(" "));
+
 function render() {
-  const list = sortedGroups();
+  const query = normalize($("groupSearch").value);
+  const list = sortedGroups().filter(g => !query || groupText(g).includes(query));
   $("groupRows").replaceChildren(...list.map((g, i) => {
     const tr = document.createElement("tr");
     tr.append(el("td", "mono", String(i + 1)), el("td", "group-name", g.name));
@@ -67,7 +71,7 @@ function render() {
   }));
   if (!list.length) {
     const tr = document.createElement("tr");
-    const td = el("td", "muted", "Chưa có nhóm. Bấm “Nhập từ Sheet” hoặc “Thêm nhóm”.");
+    const td = el("td", "muted", query ? "Không có nhóm khớp tìm kiếm." : "Chưa có nhóm. Bấm “Nhập từ Sheet” hoặc “Thêm nhóm”.");
     td.colSpan = 6;
     tr.append(td);
     $("groupRows").replaceChildren(tr);
@@ -106,13 +110,40 @@ function renderDraft() {
   }));
   if (!items.length) $("groupMemberList").replaceChildren(el("li", "muted", "Chưa có thành viên."));
   $("groupMemberCount").textContent = `(${items.length}/${GROUP_MAX})`;
-  // Chỉ thêm được sinh viên chưa ở nhóm nào khác và chưa có trong nhóm đang sửa
-  const pickable = students
-    .filter(s => { const k = keyCache.get(s.id); return k && !draft.members[k] && !groupOfKey(k, editing?.id); })
-    .sort((a, b) => (a.name || "").localeCompare(b.name || "", "vi"));
-  $("groupMemberPick").replaceChildren(new Option(pickable.length ? "Chọn sinh viên chưa có nhóm" : "Không còn sinh viên chưa có nhóm", ""),
-    ...pickable.map(s => new Option([s.name || s.id, s.studentId, classShort(s)].filter(Boolean).join(" · "), s.id)));
-  $("groupMemberPick").value = "";
+  renderPick();
+}
+
+// Ô tìm sinh viên để thêm: gõ tên, MSSV hoặc email; người đang ở nhóm khác thì "Chuyển vào" (lưu sẽ bỏ khỏi nhóm cũ)
+function renderPick() {
+  const query = normalize($("groupMemberSearch").value);
+  const box = $("groupMemberResults");
+  if (!query) { box.replaceChildren(); return; }
+  const found = students
+    .filter(s => { const k = keyCache.get(s.id); return k && !draft.members[k]; })
+    .filter(s => normalize(`${s.name} ${s.studentId} ${s.id}`).includes(query))
+    .sort((a, b) => Number(!!groupOfKey(keyCache.get(a.id), editing?.id)) - Number(!!groupOfKey(keyCache.get(b.id), editing?.id)) || (a.name || "").localeCompare(b.name || "", "vi"))
+    .slice(0, 8);
+  box.replaceChildren(...found.map(s => {
+    const other = groupOfKey(keyCache.get(s.id), editing?.id);
+    const li = el("li");
+    const text = el("span", null, [s.name || s.id, s.studentId, classShort(s)].filter(Boolean).join(" · "));
+    if (other) text.append(el("small", "muted", ` · đang ở nhóm ${other.name}`));
+    const b = el("button", other ? "btn btn-ghost btn-sm" : "btn btn-primary btn-sm", other ? "Chuyển vào" : "Thêm");
+    b.type = "button";
+    b.addEventListener("click", () => addMember(s));
+    li.append(text, b);
+    return li;
+  }));
+  if (!found.length) box.replaceChildren(el("li", "muted", "Không thấy sinh viên khớp."));
+}
+
+function addMember(s) {
+  draft.members[keyCache.get(s.id)] = { name: s.name || s.id, studentId: s.studentId || null };
+  // Người này đang được giữ chỗ theo MSSV thì bỏ chỗ giữ
+  if (s.studentId) delete draft.pending[cleanStudentId(s.studentId)];
+  $("groupMemberSearch").value = "";
+  renderDraft();
+  $("groupMemberSearch").focus();
 }
 
 function openForm(g = null) {
@@ -132,13 +163,12 @@ function openForm(g = null) {
   f.name.focus();
 }
 
-$("groupMemberAdd").addEventListener("click", () => {
-  const s = students.find(x => x.id === $("groupMemberPick").value);
-  if (!s) return;
-  draft.members[keyCache.get(s.id)] = { name: s.name || s.id, studentId: s.studentId || null };
-  // Người này đang được giữ chỗ theo MSSV thì bỏ chỗ giữ
-  if (s.studentId) delete draft.pending[cleanStudentId(s.studentId)];
-  renderDraft();
+$("groupMemberSearch").addEventListener("input", renderPick);
+// Enter trong ô tìm: thêm người đầu danh sách, không gửi form
+$("groupMemberSearch").addEventListener("keydown", e => {
+  if (e.key !== "Enter") return;
+  e.preventDefault();
+  $("groupMemberResults").querySelector("button")?.click();
 });
 
 const groupDoc = (base, fields) => ({ name: fields.name, topicId: fields.topicId || null, members: fields.members, pending: fields.pending, createdAt: base?.createdAt || new Date() });
@@ -152,7 +182,11 @@ async function submitGroup(e) {
   if (groups.some(g => g.id !== editing?.id && normalize(g.name) === normalize(name))) return fail("Đã có nhóm trùng tên.");
   $("groupFormSave").disabled = true;
   try {
-    await replaceDocuments([{ path: `groups/${editing?.id || newId()}`, data: groupDoc(editing, { name, topicId: f.topicId.value, members: draft.members, pending: draft.pending }) }]);
+    // Thành viên chuyển từ nhóm khác: bỏ khỏi nhóm cũ trong cùng một lượt ghi
+    const keys = Object.keys(draft.members);
+    const moved = groups.filter(g => g.id !== editing?.id && keys.some(k => g.members?.[k]))
+      .map(g => { const data = groupData(g); keys.forEach(k => delete data.members[k]); return { path: `groups/${g.id}`, data: groupDoc(g, data) }; });
+    await replaceDocuments([...moved, { path: `groups/${editing?.id || newId()}`, data: groupDoc(editing, { name, topicId: f.topicId.value, members: draft.members, pending: draft.pending }) }]);
     $("groupDialog").close();
   } catch (err) { fail(`Không lưu được: ${err.code || err.message}`); }
   finally { $("groupFormSave").disabled = false; }
@@ -286,6 +320,7 @@ $("groupImportApply").addEventListener("click", async () => {
 });
 
 $("groupAdd").addEventListener("click", () => openForm());
+$("groupSearch").addEventListener("input", render);
 $("groupForm").addEventListener("submit", submitGroup);
 $("groupForm").addEventListener("input", () => { $("groupFormErr").textContent = ""; });
 $("groupTopicsBtn").addEventListener("click", () => { editTopic(null); renderTopics(); $("topicDialog").showModal(); });
