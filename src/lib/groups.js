@@ -27,6 +27,10 @@ export function sameName(a, b) {
   return x.length > 0 && x.every(w => y.includes(w));
 }
 
+// Cùng đủ các chữ, không kể thứ tự ("Cao Kỳ Nguyễn Hà" = "Nguyễn Hà Cao Kỳ"): dùng khi MSSV không khớp
+const nameTokens = s => normalize(s).split(" ").filter(Boolean).sort().join(" ");
+export const sameFullName = (a, b) => !!nameTokens(a) && nameTokens(a) === nameTokens(b);
+
 export const cleanStudentId = s => String(s || "").replace(/\s+/g, "").toUpperCase();
 
 export const topicLabel = t => !t ? "" : t.order != null ? `Đề tài ${t.order}: ${t.name}` : t.name;
@@ -139,17 +143,21 @@ export function planGroupImport({ text, students, keyOf, groups, topics, newId }
     g.people.forEach((p, i) => {
       const bySidList = bySid.get(p.studentId) || [];
       const named = bySidList.filter(s => sameName(p.name, s.name));
-      const s = named.length === 1 ? named[0] : null;
+      // MSSV không khớp (sai hoặc chưa có trong hệ thống): đối chiếu theo họ tên đầy đủ, chỉ nhận khi có đúng một người
+      const byName = named.length ? [] : students.filter(x => sameFullName(p.name, x.name));
+      const s = named.length === 1 ? named[0] : byName.length === 1 ? byName[0] : null;
       if (s) {
         const key = keyOf(s.id);
         if (taken.has(key)) { notes.push(`${p.name} đã có trong nhóm ${taken.get(key)} (Sheet ghi hai lần), bỏ qua`); return; }
         taken.set(key, g.name);
         const other = groupOfKey(key, existing?.id);
         if (other && !sheetNames.has(normalize(other.name))) notes.push(`${p.name} chuyển từ nhóm ${other.name} sang`);
+        if (!named.length) notes.push(`${p.name} khớp theo tên (MSSV Sheet ${p.studentId || "trống"}, hệ thống ${s.studentId || "trống"})`);
         members[key] = { name: s.name || p.name, studentId: s.studentId || null };
         return;
       }
-      if (named.length > 1) notes.push(`MSSV ${p.studentId} trùng ở ${named.length} sinh viên cùng tên: giữ chỗ cho ${p.name}`);
+      if (byName.length > 1) notes.push(`${p.name}: có ${byName.length} sinh viên cùng tên, giữ chỗ`);
+      else if (named.length > 1) notes.push(`MSSV ${p.studentId} trùng ở ${named.length} sinh viên cùng tên: giữ chỗ cho ${p.name}`);
       else if (bySidList.length) notes.push(`MSSV ${p.studentId} trong hệ thống là “${bySidList.map(x => x.name).join("”, “")}”, khác tên Sheet “${p.name}”: giữ chỗ`);
       pending[p.studentId || `_${i + 1}`] = { name: p.name };
     });

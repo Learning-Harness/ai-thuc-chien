@@ -63,7 +63,7 @@ There is no test suite, linter or type checker. Verify changes with `npm run bui
 - **Admin: Nhóm item** (`src/scripts/admin-groups.js`).
   - Admins add, edit and delete groups and manage topics, writing whole documents through `replaceDocuments`.
   - **Nhập từ Sheet:** paste the registration table (columns Khối nhóm, Tên nhóm, Họ và tên, MSSV, Đề tài; `parseGroupSheet`).
-  - A person becomes a member only when the MSSV matches exactly one student and the name matches (`sameName`); anyone else is reserved in `pending`.
+  - A person becomes a member when the MSSV and the name match exactly one student (`sameName`), or, failing that, when the full name in any word order matches exactly one student (`sameFullName`; covers a wrong or missing MSSV). Anyone else is reserved in `pending`.
   - Topics are matched by number, then by name, and missing ones are created.
   - A group with the same name is replaced.
 - **Student: Nhóm card on `/lich`** (`src/scripts/student-groups.js`). A student can create a group, join one that has room or that reserves their MSSV, leave, and rename the group or change its topic.
