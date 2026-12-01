@@ -6,6 +6,7 @@ import { enhanceSelects } from "./components/dropdown.js";
 import { createClawdWalker } from "./components/clawd-walker.js";
 import { SID_RE, cleanSid, safeUrl } from "./lib/schedule.js";
 import { CLASSES } from "./scripts/course.js";
+import { startStudentGroups } from "./scripts/student-groups.js";
 import { isAdminEmail } from "./lib/admins.js";
 import "./styles/attendance.css";
 import { attendanceCode, bestRecordByStudent, distanceMeters, parseAttendanceQr, passedAttendance } from "./lib/attendance.js";
@@ -19,6 +20,7 @@ const views = ["vLoading", "vLogin", "vMissing", "vSid", "vMain"];
 const showView = id => views.forEach(v => { $(v).hidden = v !== id; });
 
 let gen = 0;   // tăng mỗi lần đổi tài khoản, để bỏ kết quả của lần tải cũ
+let stopGroups = null; // thẻ Nhóm thực hành
 let me = null; // { email, name, studentId, major, term, classId }
 let stopZalo = null;                // ngừng theo dõi schedule/config khi đổi tài khoản
 // Phiên đang mở: lớp mình theo dõi trực tiếp; lớp kia (sinh viên học xen kẽ, mỗi lớp một mã riêng) chỉ đọc
@@ -60,6 +62,7 @@ onUserChange(async user => {
   me = null;
   setZalo("");
   if (stopZalo) { stopZalo(); stopZalo = null; }
+  if (stopGroups) { stopGroups(); stopGroups = null; }
   stopCurrents.forEach(stop => stop());
   stopCurrents = [];
   Object.keys(currents).forEach(key => { delete currents[key]; delete otherFetchedAt[key]; });
@@ -187,6 +190,7 @@ $("joinBtn").addEventListener("click", () => askInfo(true, true));
 $("infoEdit").addEventListener("click", () => askInfo(true));
 
 function enterMain() {
+  if (!stopGroups) stopGroups = startStudentGroups(me);
   $("meName").textContent = me.name;
   $("meSid").textContent = me.studentId;
   $("mainErr").textContent = "";

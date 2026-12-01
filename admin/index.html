@@ -135,6 +135,86 @@
     </div>
 
     <!-- Người dùng: admin (toàn quyền) và giảng viên (chỉ mục Điểm danh của lớp được gán). Quyền thật nằm ở firestore.rules -->
+    <div class="panel-page" id="pNhom" data-title="Nhóm" hidden>
+      <p class="muted" id="groupSummary" data-meta></p>
+      <div class="tools" data-actions>
+        <button class="btn btn-ghost" type="button" id="groupTopicsBtn">Đề tài</button>
+        <button class="btn btn-ghost" type="button" id="groupImportBtn">Nhập từ Sheet</button>
+        <button class="btn btn-primary" type="button" id="groupAdd">Thêm nhóm</button>
+      </div>
+      <p class="err" id="groupErr" role="alert"></p>
+      <div class="table-wrap">
+        <table class="group-table">
+          <thead><tr><th>#</th><th>Nhóm</th><th>Đề tài</th><th>Thành viên</th><th>Sĩ số</th><th><span class="sr-only">Thao tác</span></th></tr></thead>
+          <tbody id="groupRows"></tbody>
+        </table>
+      </div>
+      <details class="group-free" id="groupFreeBox" hidden>
+        <summary id="groupFreeTitle"></summary>
+        <ul class="group-free-list" id="groupFreeList"></ul>
+      </details>
+
+      <dialog class="modal" id="groupDialog" aria-labelledby="groupFormTitle">
+        <form id="groupForm" novalidate>
+          <div class="modal-head">
+            <h2 id="groupFormTitle">Thêm nhóm</h2>
+            <button class="btn btn-ghost btn-sm" type="button" data-close>Đóng</button>
+          </div>
+          <div class="form-grid">
+            <label class="fld span-2">Tên nhóm <input name="name" autocomplete="off" maxlength="60"></label>
+            <label class="fld span-2">Đề tài <select name="topicId" id="groupTopicSelect"></select></label>
+            <div class="fld span-2"><span>Thành viên <small class="muted" id="groupMemberCount"></small></span>
+              <ul class="group-edit-list" id="groupMemberList"></ul>
+              <div class="group-add-row">
+                <select id="groupMemberPick" aria-label="Thêm sinh viên vào nhóm"></select>
+                <button class="btn btn-ghost btn-sm" type="button" id="groupMemberAdd">Thêm</button>
+              </div>
+            </div>
+          </div>
+          <p class="err" id="groupFormErr" role="alert"></p>
+          <div class="modal-actions">
+            <button class="btn btn-ghost" type="button" data-close>Huỷ</button>
+            <button class="btn btn-primary" type="submit" id="groupFormSave">Lưu</button>
+          </div>
+        </form>
+      </dialog>
+
+      <dialog class="modal" id="topicDialog" aria-labelledby="topicDialogTitle">
+        <div class="modal-head">
+          <h2 id="topicDialogTitle">Đề tài thực hành</h2>
+          <button class="btn btn-ghost btn-sm" type="button" data-close>Đóng</button>
+        </div>
+        <ul class="group-edit-list" id="topicList"></ul>
+        <form class="topic-form" id="topicForm" novalidate>
+          <label class="fld topic-order">Số <input name="order" inputmode="numeric" autocomplete="off" maxlength="3"></label>
+          <label class="fld topic-name">Tên đề tài <input name="name" autocomplete="off" maxlength="200"></label>
+          <div class="topic-form-actions">
+            <button class="btn btn-ghost btn-sm" type="button" id="topicCancel" hidden>Huỷ sửa</button>
+            <button class="btn btn-primary btn-sm" type="submit" id="topicSave">Thêm</button>
+          </div>
+        </form>
+        <p class="err" id="topicErr" role="alert"></p>
+      </dialog>
+
+      <dialog class="modal" id="groupImportDialog" aria-labelledby="groupImportTitle">
+        <div class="modal-head">
+          <h2 id="groupImportTitle">Nhập nhóm từ Google Sheet</h2>
+          <button class="btn btn-ghost btn-sm" type="button" data-close>Đóng</button>
+        </div>
+        <p class="muted">Trong Sheet, chọn cả bảng (có dòng tiêu đề Khối nhóm, Tên nhóm, Họ và tên, MSSV, Đề tài), Ctrl+C rồi dán vào đây. Sinh viên khớp theo MSSV và tên; người chưa có trong hệ thống được giữ chỗ, khi họ đăng nhập sẽ vào được nhóm.</p>
+        <textarea class="group-import-text" id="groupImportText" rows="6" spellcheck="false" aria-label="Dữ liệu dán từ Sheet"></textarea>
+        <div class="modal-actions">
+          <button class="btn btn-ghost" type="button" id="groupImportPreview">Xem trước</button>
+        </div>
+        <div class="group-import-preview" id="groupImportResult"></div>
+        <p class="err" id="groupImportErr" role="alert"></p>
+        <div class="modal-actions">
+          <button class="btn btn-ghost" type="button" data-close>Huỷ</button>
+          <button class="btn btn-primary" type="button" id="groupImportApply" disabled>Nhập</button>
+        </div>
+      </dialog>
+    </div>
+
     <div class="panel-page" id="pNguoiDung" data-title="Người dùng" hidden>
       <p class="muted" id="userSummary" data-meta></p>
       <div class="tools" data-actions>

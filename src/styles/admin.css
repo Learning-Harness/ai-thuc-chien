@@ -146,3 +146,35 @@ tr.is-picked td { background: #FFF4EC; }
 .user-choice input { accent-color: var(--orange); }
 .user-choice small { font-weight: 400; }
 #userClassChecks { display: grid; gap: 6px; }
+
+/* Nhóm thực hành (mục Nhóm ở admin, thẻ Nhóm trên /lich) */
+.group-name { font-weight: 600; }
+.group-members { max-width: 520px; }
+.group-members .chip { display: inline-block; margin: 2px 0; font-weight: 500; }
+.group-members .chip small { color: var(--muted); font-weight: 400; }
+.chip-wait { background: transparent; color: var(--muted); border: 1px dashed var(--line); border-radius: 999px; padding: 2px 9px; font-size: .8rem; }
+.group-free { margin-top: 14px; }
+.group-free summary { cursor: pointer; color: var(--muted); }
+.group-free-list { columns: 2 260px; margin: 8px 0 0; padding-left: 18px; font-size: .9rem; }
+.group-edit-list { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 2px; }
+.group-edit-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.group-edit-list li > span { flex: 1; }
+.group-add-row { display: flex; gap: 8px; align-items: center; }
+.group-add-row .sm { flex: 1; }
+.topic-form { display: grid; grid-template-columns: 80px 1fr; gap: 8px 12px; align-items: end; margin-top: 12px; }
+.topic-form-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 8px; }
+.group-import-text { width: 100%; box-sizing: border-box; font: .85rem/1.4 var(--f-mono, monospace); padding: 10px; border: 1px solid var(--line); border-radius: 10px; resize: vertical; }
+.group-import-preview { max-height: 46vh; overflow: auto; display: grid; gap: 8px; }
+.group-import-preview p { margin: 2px 0; }
+.group-import-item { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
+.group-import-note { color: var(--err); font-size: .85rem; }
+.group-import-sum { font-weight: 600; }
+
+.group-card .group-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 2px; }
+.group-card .group-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.group-card .group-list li > div { min-width: 0; }
+.group-card .group-list p { margin: 0; }
+.group-card .group-mine { background: var(--orange-soft); border-radius: 10px; padding: 8px 12px; margin-top: 10px; }
+.group-card .group-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.group-card form { display: grid; gap: 10px; margin-top: 12px; }
+@media (max-width: 600px) { .topic-form { grid-template-columns: 1fr; } }

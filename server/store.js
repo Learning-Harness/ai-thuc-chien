@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdirSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-export const COLLECTIONS = ["attendance", "attendanceCurrent", "attendanceRecords", "attendanceSessions", "availability", "registrations", "schedule", "students"];
+export const COLLECTIONS = ["attendance", "attendanceCurrent", "attendanceRecords", "attendanceSessions", "availability", "groups", "registrations", "schedule", "students", "topics"];
 
 export function openStore(file) {
   if (file !== ":memory:") mkdirSync(dirname(file), { recursive: true });

@@ -194,3 +194,76 @@ test("orderBy bỏ document thiếu trường, sắp đúng thứ tự thời gi
   const list = core.query(owner, { collection: "attendanceSessions", orderBy: { field: "startedAt", direction: "desc" } });
   assert.deepEqual(list.map(x => x.id), [OTHER_SESSION, SESSION]);
 });
+
+// --- Nhóm thực hành ---
+import { memberKey } from "./rules.js";
+
+function groupSetup() {
+  const ctx = setup();
+  ctx.store.commit([
+    { col: "students", id: "linh@example.test", data: { name: "Linh", email: "linh@example.test", classId: "modern", studentId: "SE100001" } },
+    { col: "students", id: "binh@example.test", data: { name: "Bình", email: "binh@example.test", classId: "harness", studentId: "SE100002" } },
+    { col: "topics", id: "t1", data: { name: "Đề tài 1", order: 1 } },
+  ]);
+  return ctx;
+}
+const memberOf = (name, studentId) => ({ name, studentId });
+const newGroup = (who, extra = {}) => ({
+  path: "groups/g1", kind: "set",
+  data: { name: "Nhóm A", topicId: "t1", members: { [memberKey(who.email)]: who === student ? memberOf("Linh", "SE100001") : memberOf("Bình", "SE100002") }, createdAt: SERVER, updatedAt: SERVER, ...extra },
+});
+const joinOp = (who, value, extra = {}) => ({ path: "groups/g1", kind: "merge", data: { members: { [memberKey(who.email)]: value }, updatedAt: SERVER, ...extra } });
+
+test("sinh viên tạo nhóm cho chính mình, không tạo hộ người khác", () => {
+  const { core, store } = groupSetup();
+  denied(() => core.write(stranger, [newGroup(student)]));
+  denied(() => core.write(student, [newGroup(student, { members: { [memberKey(crossStudent.email)]: memberOf("Bình", "SE100002") } })]));
+  denied(() => core.write(student, [newGroup(student, { topicId: "khong-co" })]));
+  denied(() => core.write(student, [newGroup(student, { pending: { SE999999: { name: "X" } } })]));
+  core.write(student, [newGroup(student)]);
+  assert.equal(store.get("groups", "g1").name, "Nhóm A");
+  // đã có nhóm thì không tạo thêm nhóm khác
+  denied(() => core.write(student, [{ ...newGroup(student), path: "groups/g2" }]));
+});
+
+test("vào nhóm, rời nhóm, giới hạn 6 người và chỗ giữ theo MSSV", () => {
+  const { core, store } = groupSetup();
+  const full = Object.fromEntries([1, 2, 3, 4, 5].map(i => [`k${i}`, memberOf(`SV${i}`, null)]));
+  store.commit([{ col: "groups", id: "g1", data: { name: "Nhóm A", topicId: "t1", members: full, pending: { SE100002: { name: "Bình" } } } }]);
+  // nhóm đủ 6 (5 thành viên + 1 chỗ giữ): Linh không vào được
+  denied(() => core.write(student, [joinOp(student, memberOf("Linh", "SE100001"))]));
+  // Bình có chỗ giữ: vào được khi bỏ chỗ giữ của mình, không được giả tên
+  denied(() => core.write(crossStudent, [joinOp(crossStudent, memberOf("Bình", "SE100002"))]));
+  denied(() => core.write(crossStudent, [joinOp(crossStudent, memberOf("Bình giả", "SE100002"), { pending: { SE100002: null } })]));
+  core.write(crossStudent, [joinOp(crossStudent, memberOf("Bình", "SE100002"), { pending: { SE100002: null } })]);
+  assert.deepEqual(store.get("groups", "g1").members[memberKey(crossStudent.email)], memberOf("Bình", "SE100002"));
+  // không gỡ người khác
+  denied(() => core.write(crossStudent, [{ path: "groups/g1", kind: "merge", data: { members: { k1: null } } }]));
+  // rời nhóm
+  core.write(crossStudent, [joinOp(crossStudent, null)]);
+  assert.equal(store.get("groups", "g1").members[memberKey(crossStudent.email)], null);
+  // còn chỗ thì Linh vào được
+  core.write(student, [joinOp(student, memberOf("Linh", "SE100001"))]);
+});
+
+test("thành viên đổi tên/đề tài; người ngoài thì không; thành viên cuối xoá nhóm trống", () => {
+  const { core, store } = groupSetup();
+  core.write(student, [newGroup(student)]);
+  denied(() => core.write(crossStudent, [{ path: "groups/g1", kind: "merge", data: { name: "Đổi tên" } }]));
+  denied(() => core.write(student, [{ path: "groups/g1", kind: "merge", data: { name: "" } }]));
+  core.write(student, [{ path: "groups/g1", kind: "merge", data: { name: "Nhóm B", topicId: null, updatedAt: SERVER } }]);
+  assert.equal(store.get("groups", "g1").name, "Nhóm B");
+  denied(() => core.write(crossStudent, [{ path: "groups/g1", kind: "delete" }]));
+  core.write(student, [{ path: "groups/g1", kind: "delete" }]);
+  assert.equal(store.get("groups", "g1"), null);
+});
+
+test("đề tài: sinh viên đọc được, chỉ admin sửa; admin ghi nhóm tự do", () => {
+  const { core, store } = groupSetup();
+  assert.equal(core.query(student, { collection: "topics" }).length, 1);
+  denied(() => core.query(stranger, { collection: "groups" }));
+  denied(() => core.write(student, [{ path: "topics/t2", kind: "set", data: { name: "X", order: 2 } }]));
+  core.write(owner, [{ path: "topics/t2", kind: "set", data: { name: "Đề tài 2", order: 2, updatedAt: SERVER } }]);
+  core.write(owner, [{ path: "groups/g9", kind: "set", data: { name: "Nhóm 9", topicId: "t2", members: { k1: memberOf("A", "SE1") }, pending: { SE190170: { name: "B" } }, createdAt: SERVER, updatedAt: SERVER } }]);
+  assert.equal(store.get("groups", "g9").pending.SE190170.name, "B");
+});

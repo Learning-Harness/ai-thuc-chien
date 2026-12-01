@@ -171,3 +171,11 @@ export async function writeDocuments(ops) {
     await call("/api/write", { ops: ops.slice(i, i + 400).map(({ path, data }) => data ? { path, kind: "merge", data: { ...data, updatedAt: serverTimestamp() } } : { path, kind: "delete" }) });
   }
 }
+
+// Ghi đè nhiều document trong một lượt (tất cả hoặc không gì): ops = [{ path, data }], data = null là xoá. Dùng khi map cần bỏ khoá (vd. thành viên nhóm).
+export const replaceDocuments = ops => call("/api/write", { ops: ops.map(({ path, data }) => data ? { path, kind: "set", data: { ...data, updatedAt: serverTimestamp() } } : { path, kind: "delete" }) });
+
+// Sinh viên chỉ gửi phần thay đổi của mình (vào/rời nhóm, đổi tên/đề tài); server gộp vào nhóm hiện tại
+export const mergeGroup = (id, data) => writeOne(`groups/${id}`, "merge", { ...data, updatedAt: serverTimestamp() });
+export const createGroup = (id, data) => writeOne(`groups/${id}`, "set", { ...data, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+export const deleteDocument = path => writeOne(path, "delete");
