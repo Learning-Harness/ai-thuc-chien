@@ -218,7 +218,7 @@ const sv = i => [memberKey(`sv${i}@example.test`), memberOf(`Sinh viên ${i}`, `
 const membersWith = (...ids) => Object.fromEntries([[memberKey(student.email), LINH], ...ids.map(sv)]);
 const newGroup = (who, extra = {}) => ({
   path: "groups/g1", kind: "set",
-  data: { name: "Nhóm A", topicId: "t1", members: membersWith(3, 4, 5), leader: memberKey(who.email), createdAt: SERVER, updatedAt: SERVER, ...extra },
+  data: { name: "Nhóm A", topicId: "t1", classId: "modern", members: membersWith(3, 4, 5), leader: memberKey(who.email), createdAt: SERVER, updatedAt: SERVER, ...extra },
 });
 const joinOp = (who, value, extra = {}) => ({ path: "groups/g1", kind: "merge", data: { members: { [memberKey(who.email)]: value }, updatedAt: SERVER, ...extra } });
 
@@ -242,7 +242,8 @@ test("sinh viên tạo nhóm 4–6 người gồm chính mình, ai cũng chưa c
   core.write(student, [newGroup(student, { members: membersWith(3, 4, 5, 6, 7) })]);
   assert.equal(Object.keys(store.get("groups", "g1").members).length, 6);
   // Bình tạo nhóm khác: không lấy được người đã có nhóm, không trùng tên, không trùng đề tài
-  const binhGroup = (members, extra = {}) => ({ path: "groups/g2", kind: "set", data: { name: "Nhóm B", topicId: "t2", members, leader: memberKey(crossStudent.email), createdAt: SERVER, updatedAt: SERVER, ...extra } });
+  store.commit([{ col: "students", id: crossStudent.email, data: { ...store.get("students", crossStudent.email), classId: "modern" } }]);
+  const binhGroup = (members, extra = {}) => ({ path: "groups/g2", kind: "set", data: { name: "Nhóm B", topicId: "t2", classId: "modern", members, leader: memberKey(crossStudent.email), createdAt: SERVER, updatedAt: SERVER, ...extra } });
   const binhWith = ids => Object.fromEntries([[memberKey(crossStudent.email), BINH], ...ids.map(sv)]);
   denied(() => core.write(crossStudent, [binhGroup(binhWith([3, 4, 5]))]));
   store.commit([{ col: "groups", id: "g1", data: { ...store.get("groups", "g1"), members: membersWith(3) } }]);
@@ -326,7 +327,8 @@ test("trưởng nhóm (nhóm không ghi thì thành viên đầu tiên) thêm b�
   add(student, [4, 5]);
   assert.equal(Object.keys(store.get("groups", "g1").members).length, 4);
   add(student, [6]);
-  // 5 người + Bình = 6 được; người thứ 7 thì không
+  // 5 người + Bình = 6 được; người thứ 7 thì không (Bình chuyển sang lớp modern để cùng lớp với nhóm)
+  store.commit([{ col: "students", id: crossStudent.email, data: { ...store.get("students", crossStudent.email), classId: "modern" } }]);
   core.write(student, [{ path: "groups/g1", kind: "merge", data: { members: { [memberKey(crossStudent.email)]: BINH } } }]);
   store.commit([{ col: "groups", id: "g2", data: null }]);
   denied(() => add(student, [7]));
@@ -431,3 +433,41 @@ test("xin đổi lớp: sinh viên gửi / huỷ yêu cầu của mình, không 
   core.write(owner, [{ path: `students/${student.email}`, kind: "update", data: { classId: "harness", classRequest: { ...store.get("students", student.email).classRequest, status: "approved", reviewedBy: owner.email, reviewedAt: SERVER } } }]);
   assert.equal(store.get("students", student.email).classId, "harness");
 });
+
+test("sau hạn chót: sinh viên không tạo nhóm, không gửi yêu cầu đổi lớp (vẫn huỷ được); admin không bị chặn", async () => {
+  const { STUDENT_DEADLINE } = await import("./rules.js");
+  const { store } = groupSetup();
+  const late = createCore(store, { now: () => STUDENT_DEADLINE + 1000 });
+  denied(() => late.write(student, [newGroup(student)]));
+  denied(() => late.write(student, [{ path: `students/${student.email}`, kind: "update", data: { classRequest: { to: "harness", reason: "Trùng lịch", status: "pending", createdAt: SERVER } } }]));
+  store.commit([{ col: "students", id: student.email, data: { ...store.get("students", student.email), classRequest: { to: "harness", reason: "x", status: "pending", createdAt: { __ts: 1 } } } }]);
+  late.write(student, [{ path: `students/${student.email}`, kind: "update", data: { classRequest: null } }]);
+  late.write(owner, [{ path: "groups/gAdmin", kind: "set", data: { name: "Nhóm admin", topicId: null, members: {}, createdAt: SERVER, updatedAt: SERVER } }]);
+});
+
+test("nhóm theo lớp: tạo / thêm / xin vào chỉ trong lớp mình; giới hạn mỗi lớp; tắt tạo nhóm", () => {
+  const { core, store } = groupSetup();
+  const harnessStudent = { uid: "h1", email: "h1@example.test", emailVerified: true };
+  store.commit([{ col: "students", id: harnessStudent.email, data: { name: "Hà", email: harnessStudent.email, classId: "harness", studentId: "SE200001" } }]);
+  // không tạo nhóm cho lớp khác, không kéo người khác lớp vào nhóm
+  denied(() => core.write(student, [newGroup(student, { classId: "harness" })]));
+  denied(() => core.write(student, [newGroup(student, { members: { ...membersWith(3, 4), [memberKey(harnessStudent.email)]: memberOf("Hà", "SE200001") } })]));
+  // giới hạn mỗi lớp: modern đủ 1 nhóm thì sinh viên modern không tạo thêm; lớp harness không bị ảnh hưởng
+  store.commit([
+    { col: "schedule", id: "config", data: { ...store.get("schedule", "config"), groupLimits: { modern: 1 } } },
+    { col: "groups", id: "g0", data: { name: "Nhóm cũ", topicId: null, members: Object.fromEntries([sv(7)]) } }, // chưa ghi lớp = modern
+  ]);
+  denied(() => core.write(student, [newGroup(student)]));
+  core.write(owner, [{ path: "groups/gAdmin", kind: "set", data: { name: "Nhóm admin", topicId: null, classId: "harness", members: {}, createdAt: SERVER, updatedAt: SERVER } }]);
+  store.commit([{ col: "schedule", id: "config", data: { ...store.get("schedule", "config"), groupLimits: { modern: 5 } } }]);
+  core.write(student, [newGroup(student)]);
+  // sinh viên lớp harness không xin vào nhóm lớp modern
+  denied(() => core.write(harnessStudent, [{ path: "groups/g1", kind: "merge", data: { requests: { [memberKey(harnessStudent.email)]: memberOf("Hà", "SE200001") } } }]));
+  // tắt tạo nhóm: không ai tạo được (admin vẫn được); sinh viên không tự sửa cấu hình
+  store.commit([{ col: "schedule", id: "config", data: { ...store.get("schedule", "config"), groupCreation: false } }]);
+  store.commit([{ col: "groups", id: "g1", data: null }]);
+  denied(() => core.write(student, [newGroup(student)]));
+  denied(() => core.write(student, [{ path: "schedule/config", kind: "merge", data: { groupCreation: true } }]));
+  core.write(owner, [{ path: "groups/g9", kind: "set", data: { name: "Nhóm 9", topicId: null, classId: "modern", members: {}, createdAt: SERVER, updatedAt: SERVER } }]);
+});
+

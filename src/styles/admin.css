@@ -153,9 +153,6 @@ tr.is-picked td { background: #FFF4EC; }
 .group-members .chip { display: inline-block; margin: 2px 0; font-weight: 500; }
 .group-members .chip small { color: var(--muted); font-weight: 400; }
 .chip-wait { background: transparent; color: var(--muted); border: 1px dashed var(--line); border-radius: 999px; padding: 2px 9px; font-size: .8rem; }
-.group-free { margin-top: 14px; }
-.group-free summary { cursor: pointer; color: var(--muted); }
-.group-free-list { columns: 2 260px; margin: 8px 0 0; padding-left: 18px; font-size: .9rem; }
 .group-edit-list { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 2px; }
 .group-edit-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .group-edit-list li > span { flex: 1; }
@@ -223,3 +220,39 @@ tr.is-picked td { background: #FFF4EC; }
 .cc-reason-cell { max-width: 320px; }
 .cc-time { font-size: .78rem; }
 .cc-ok { background: #E6F5EC; color: #1E6B3D; }
+/* Nhóm → Sinh viên theo tình trạng nhóm */
+.gs { margin-top: 28px; display: grid; gap: 12px; }
+.gs-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.gs-head h2 { margin: 0; font-size: 1.1rem; }
+.gs-head .seg { margin: 0; }
+.gs-search { width: min(100%, 320px); margin: 0 0 0 auto; }
+.gs-mail { font-size: .8rem; }
+.atg-who { display: grid; gap: 2px; margin: 10px 0 12px; padding: 10px 12px; border-radius: 10px; background: #F7F2ED; }
+.atg-who span { font-size: .82rem; }
+#addToGroupDialog .fld { margin-top: 4px; }
+.atg-note { margin: 8px 0 0; font-size: .85rem; }
+.atg-note:empty { display: none; }
+@media (max-width: 650px) { .gs-search { width: 100%; margin: 0; } }
+/* Nhóm theo lớp: tab lọc, nhãn lớp, cấu hình */
+.group-filter-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin: 0 0 12px; }
+.group-filter-row .seg { margin: 0; }
+.group-filter-row .group-table-search { margin: 0; }
+.cls-chip { font-weight: 600; white-space: nowrap; }
+.cls-modern { background: #FDEBDD; color: #A9440A; }
+.cls-harness { background: #E2EBFA; color: #22529E; }
+.cfg-toggle { display: flex; align-items: flex-start; gap: 12px; margin: 12px 0 4px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; }
+.cfg-toggle input { position: absolute; opacity: 0; pointer-events: none; }
+.cfg-toggle-ui { flex: none; position: relative; width: 40px; height: 24px; margin-top: 1px; border-radius: 999px; background: #D9CFC5; transition: background .15s; }
+.cfg-toggle-ui::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .2); transition: transform .15s; }
+.cfg-toggle input:checked + .cfg-toggle-ui { background: #2F9E5B; }
+.cfg-toggle input:checked + .cfg-toggle-ui::after { transform: translateX(16px); }
+.cfg-toggle input:focus-visible + .cfg-toggle-ui { outline: 2px solid var(--orange); outline-offset: 2px; }
+.cfg-toggle-text { display: grid; gap: 2px; }
+.cfg-toggle-text small { color: var(--muted); font-size: .82rem; }
+.cfg-h { margin: 14px 0 6px; font-size: .78rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.cfg-limits { display: grid; gap: 8px; }
+.cfg-limit { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.cfg-limit-text { display: grid; gap: 1px; }
+.cfg-limit-text small { color: var(--muted); font-size: .8rem; }
+.cfg-limit input { width: 130px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; font: inherit; }
+.cfg-note { margin: 8px 0 0; font-size: .82rem; }

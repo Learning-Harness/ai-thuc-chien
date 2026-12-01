@@ -4,6 +4,7 @@ import {
 import { downloadXlsx } from "../lib/xlsx.js";
 import { bestRecordByStudent } from "../lib/attendance.js";
 import { CLASSES } from "./course.js";
+import { statusBar, statTile, rateChart, pct, attended } from "../components/att-stats.js";
 import "../styles/attendance.css";
 
 const $ = id => document.getElementById(id);
@@ -259,6 +260,92 @@ export function startAttendanceReport(classIds = null) {
     const selected = allSlots.find(slot => slot.key === selectedSlotKey) || null;
     renderPicker(allSlots, selected);
     renderDetails(selected);
+    renderStats(allSlots);
+  }
+
+  // --- Thống kê: chỉ tính các buổi đã mở điểm danh; "Chờ điểm danh lại" gộp vào Bị từ chối ---
+  function renderStats(allSlots) {
+    const countsOf = slot => ({ present: slot.counts.present, excused: slot.counts.excused, rejected: slot.counts.rejected + slot.counts.retryPending, missing: slot.counts.noRecord, total: slot.details.length });
+    const sum = list => list.map(countsOf).reduce((acc, c) => { Object.keys(acc).forEach(k => { acc[k] += c[k]; }); return acc; },
+      { present: 0, excused: 0, rejected: 0, missing: 0, total: 0 });
+    const opened = allSlots.filter(slot => slot.runs.length);
+    const all = sum(opened);
+    const rosterOf = id => students.filter(student => student.classId === id).length;
+    const roster = allowed.reduce((n, [id]) => n + rosterOf(id), 0);
+    // Theo ngày: mỗi ngày học (sáng + chiều) đã mở, đếm trên sĩ số lớp bao nhiêu bạn đi đủ / vắng 1 buổi / vắng cả ngày
+    const ATTENDED = new Set(["Có mặt", "Ngoại lệ đã duyệt"]);
+    const daysOf = id => {
+      const roster = students.filter(student => student.classId === id);
+      const byDate = new Map();
+      opened.filter(slot => slot.classId === id).forEach(slot => byDate.set(slot.scheduled.date, [...(byDate.get(slot.scheduled.date) || []), slot]));
+      return [...byDate.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, slots]) => {
+        const seen = new Map();
+        slots.forEach(slot => slot.details.forEach(item => { if (ATTENDED.has(item.state)) { const k = emailKey(item.email); seen.set(k, (seen.get(k) || 0) + 1); } }));
+        const counts = { full: 0, partial: 0, none: 0 };
+        roster.forEach(student => {
+          const n = seen.get(emailKey(student.email || student.id)) || 0;
+          counts[!n ? "none" : n >= slots.length ? "full" : "partial"]++;
+        });
+        const scheduled = allSlots.filter(slot => slot.classId === id && slot.scheduled.date === date).length;
+        return { date, slots: slots.sort((a, b) => a.sessionIndex - b.sessionIndex), scheduled, counts, total: roster.length };
+      });
+    };
+    $("attStatsTiles").replaceChildren(
+      statTile(String(roster), "Sinh viên", allowed.map(([id, cls]) => `${cls.short} ${rosterOf(id)}`).join(" · ")),
+      statTile(`${opened.length}/${allSlots.length}`, "Buổi đã mở", "đã mở điểm danh"),
+      statTile(all.total ? `${pct(attended(all), all.total)}%` : "—", "Tỉ lệ có mặt mỗi buổi", opened.length ? "trung bình các buổi đã mở" : "chưa có buổi nào mở"),
+    );
+    // Theo lớp, từng ngày: "Thứ Hai 30/11 · Sáng, Chiều" + thanh đi đủ / vắng 1 buổi / vắng cả ngày (không cộng dồn các ngày)
+    $("attStatsClasses").replaceChildren(...allowed.map(([id, cls]) => {
+      const days = daysOf(id);
+      const card = el("article", "att-class-stat");
+      card.style.setProperty("--cls", { modern: "#E8722A", harness: "#2F6FD1" }[id] || "#6A6274");
+      const head = el("div", "att-class-stat-head");
+      const name = el("div");
+      name.append(el("b", null, cls.name), el("span", null, `${rosterOf(id)} sinh viên · ${opened.filter(slot => slot.classId === id).length}/${cls.sessions.length} buổi đã mở điểm danh`));
+      head.append(name);
+      card.append(head);
+      if (!days.length) card.append(el("p", "muted", "Chưa mở buổi nào."));
+      days.forEach(day => {
+        const row = el("section", "att-day");
+        const two = day.slots.length >= 2;
+        const statuses = two
+          ? [{ key: "full", label: `Đi đủ ${day.slots.length} buổi` }, { key: "partial", label: "Vắng 1 buổi" }, { key: "none", label: `Vắng cả ${day.slots.length} buổi` }]
+          : [{ key: "full", label: "Có mặt" }, { key: "none", label: "Vắng" }];
+        const top = el("div", "att-day-head");
+        const when = el("div", "att-day-when");
+        const halves = day.slots.map(slot => (slot.scheduled.from < "12:00" ? "Sáng" : "Chiều")).join(", ");
+        when.append(el("b", null, `${dayLabel(day.date)} ${day.date.slice(8, 10)}/${day.date.slice(5, 7)}`),
+          el("span", null, `${halves}${day.slots.length < day.scheduled ? ` · mới mở ${day.slots.length}/${day.scheduled} buổi` : ""}`));
+        const head2 = el("div", "att-day-rate");
+        head2.append(el("b", null, `${day.counts.full}/${day.total}`), el("span", null, `${two ? "đi đủ" : "có mặt"} · ${pct(day.counts.full, day.total)}%`));
+        top.append(when, head2);
+        row.append(top, statusBar(day.counts, day.total, statuses, " sinh viên"));
+        card.append(row);
+      });
+      return card;
+    }));
+    // Biểu đồ: mỗi buổi một nhóm cột, mỗi lớp một cột
+    const most = Math.max(...allowed.map(([, cls]) => cls.sessions.length));
+    const groups = Array.from({ length: most }, (_, i) => ({
+      label: `Buổi ${i + 1}`,
+      bars: allowed.map(([id, cls]) => {
+        const slot = allSlots.find(item => item.classId === id && item.sessionIndex === i);
+        if (!slot || !slot.runs.length) return { classId: id, value: null };
+        const c = countsOf(slot), done = attended(c);
+        return { classId: id, value: pct(done, c.total), tip: `${cls.short} · Buổi ${i + 1} (${dateLabel(slot.scheduled.date)}): ${done}/${c.total} có mặt · ${pct(done, c.total)}%` };
+      }),
+    }));
+    $("attStatsChart").replaceChildren(rateChart(groups, allowed.map(([id, cls]) => [id, cls.name])));
+    // Bảng số liệu
+    $("attStatsRows").replaceChildren(...opened.map(slot => {
+      const c = countsOf(slot);
+      const tr = el("tr");
+      [slot.cls.short, `Buổi ${slot.sessionIndex + 1}`, dateLabel(slot.scheduled.date), c.present, c.excused, c.rejected, c.missing, c.total ? `${pct(attended(c), c.total)}%` : "—"]
+        .forEach((v, i) => tr.append(el("td", i >= 3 ? "mono" : null, String(v))));
+      return tr;
+    }));
+    if (!opened.length) { const tr = el("tr"), td = el("td", "muted", "Chưa có buổi nào mở điểm danh."); td.colSpan = 8; tr.append(td); $("attStatsRows").replaceChildren(tr); }
   }
 
   function exportReport() {
@@ -348,12 +435,13 @@ export function startAttendanceReport(classIds = null) {
       button.setAttribute("aria-selected", String(on));
       button.setAttribute("aria-pressed", String(on));
     });
+    $("attendanceReportStatsCard").hidden = tab !== "stats";
     $("attendanceReportSlotsCard").hidden = tab !== "slots";
     $("attendanceReportDetailCard").hidden = tab !== "detail";
   }
   document.querySelectorAll("[data-report-tab]").forEach(button =>
     button.addEventListener("click", () => showTab(button.dataset.reportTab), { signal: listeners.signal }));
-  showTab("slots");
+  showTab("stats");
 
   $("attendanceReportStudentSearch").addEventListener("input", () => renderDetails(buildSlots().find(slot => slot.key === selectedSlotKey) || null), { signal: listeners.signal });
   $("attendanceReportExport").addEventListener("click", exportReport, { signal: listeners.signal });

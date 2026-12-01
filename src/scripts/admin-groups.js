@@ -1,11 +1,11 @@
 // Mục Nhóm (chỉ admin): danh sách nhóm thực hành, đề tài cố định, nhập nhóm từ Google Sheet.
 // Dữ liệu và quyền: xem src/lib/groups.js và server/rules.js (groups, topics).
 // Admin ghi đè cả document nhóm (replaceDocuments) để bỏ được thành viên; sinh viên chỉ gộp phần của mình.
-import { watchCollection, replaceDocuments, deleteDocument } from "../lib/firebase.js";
+import { watchCollection, watchDocument, writeDocuments, replaceDocuments, deleteDocument } from "../lib/firebase.js";
 import { confirmDialog, wireDialog } from "../components/dialog.js";
 import { CLASSES } from "./course.js";
 import {
-  GROUP_MAX, GROUP_MIN, memberKey, groupMembers, groupPending, groupSize, groupLeader, normalize, cleanStudentId,
+  GROUP_MAX, GROUP_MIN, memberKey, groupMembers, groupPending, groupSize, groupLeader, groupClass, DEFAULT_GROUP_CLASS, normalize, cleanStudentId,
   topicLabel, sortTopics, groupData, planGroupImport
 } from "../lib/groups.js";
 
@@ -14,6 +14,9 @@ const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls)
 const newId = () => crypto.randomUUID();
 
 let groups = [], topics = [], students = [];
+// Cấu hình nhóm ở schedule/config: groupCreation (false = sinh viên không tạo nhóm), groupLimits[lớp] (số nhóm tối đa)
+let creationOpen = true, groupLimits = {};
+let classTab = ""; // lọc bảng nhóm theo lớp: "" = tất cả
 let byKey = new Map(); // memberKey → sinh viên
 const keyCache = new Map(); // email → memberKey
 let ctx = {}, editing = null, draft = null, importPlan = null;
@@ -34,10 +37,14 @@ const groupText = g => normalize([g.name, topicLabel(topicOf(g.topicId)), ...gro
 
 function render() {
   const query = normalize($("groupSearch").value);
-  const list = sortedGroups().filter(g => !query || groupText(g).includes(query));
+  renderClassTabs();
+  const list = sortedGroups().filter(g => (!classTab || groupClass(g) === classTab) && (!query || groupText(g).includes(query)));
   $("groupRows").replaceChildren(...list.map((g, i) => {
     const tr = document.createElement("tr");
     tr.append(el("td", "mono", String(i + 1)), el("td", "group-name", g.name));
+    const clsCell = el("td");
+    clsCell.append(el("span", `chip cls-chip cls-${groupClass(g)}`, CLASSES[groupClass(g)].short));
+    tr.append(clsCell);
     const topic = topicOf(g.topicId);
     tr.append(topic ? el("td", null, topicLabel(topic)) : el("td", "muted", "Chưa chọn"));
     const lead = groupLeader(g);
@@ -65,11 +72,11 @@ function render() {
     size.append(el("span", n < GROUP_MIN ? "chip chip-warn" : "chip", `${n}/${GROUP_MAX}`));
     tr.append(size);
     const act = el("td", "cell-act");
-    [["edit", "Sửa"], ["del", "Xoá"]].forEach(([kind, label]) => {
+    [["edit", "Sửa"], ["cls", "Đổi lớp"], ["del", "Xoá"]].forEach(([kind, label]) => {
       const b = el("button", `btn btn-link ${kind}`, label);
       b.type = "button";
       b.setAttribute("aria-label", `${label} nhóm ${g.name}`);
-      b.addEventListener("click", () => kind === "edit" ? openForm(g) : removeGroup(g));
+      b.addEventListener("click", () => kind === "edit" ? openForm(g) : kind === "cls" ? moveGroupClass(g) : removeGroup(g));
       act.append(b);
     });
     tr.append(act);
@@ -78,20 +85,44 @@ function render() {
   if (!list.length) {
     const tr = document.createElement("tr");
     const td = el("td", "muted", query ? "Không có nhóm khớp tìm kiếm." : "Chưa có nhóm. Bấm “Nhập từ Sheet” hoặc “Thêm nhóm”.");
-    td.colSpan = 7;
+    td.colSpan = 8;
     tr.append(td);
     $("groupRows").replaceChildren(tr);
   }
   const grouped = new Set(groups.flatMap(g => groupMembers(g).map(m => m.key)));
   const free = students.filter(s => !grouped.has(keyCache.get(s.id))).sort((a, b) => (a.name || "").localeCompare(b.name || "", "vi"));
   const waiting = groups.reduce((n, g) => n + groupPending(g).length, 0);
-  $("groupSummary").textContent = `${groups.length} nhóm · ${grouped.size} sinh viên có nhóm · ${free.length} chưa có nhóm` + (waiting ? ` · ${waiting} người chưa vào hệ thống` : "");
-  $("groupFreeBox").hidden = !free.length;
-  $("groupFreeTitle").textContent = `Sinh viên chưa có nhóm (${free.length})`;
-  $("groupFreeList").replaceChildren(...free.map(s => el("li", null, [s.name || s.id, s.studentId, classShort(s)].filter(Boolean).join(" · "))));
+  const perClass = Object.entries(CLASSES).map(([id, c]) => {
+    const n = groups.filter(g => groupClass(g) === id).length, limit = groupLimits[id];
+    return `${c.short} ${n}${limit ? `/${limit}` : ""}`;
+  }).join(" · ");
+  $("groupSummary").textContent = `${groups.length} nhóm (${perClass}) · ${grouped.size} sinh viên có nhóm · ${free.length} chưa có nhóm` + (waiting ? ` · ${waiting} người chưa vào hệ thống` : "")
+    + (creationOpen ? "" : " · đang khoá sinh viên tạo nhóm");
+  renderStudents();
   ctx.setBadge?.("nhom", String(groups.length));
   renderTopics();
 }
+
+// Tab lọc bảng nhóm theo lớp (kèm số nhóm, và giới hạn nếu có)
+function renderClassTabs() {
+  const tabs = [["", "Tất cả", groups.length], ...Object.entries(CLASSES).map(([id, c]) => [id, c.short, groups.filter(g => groupClass(g) === id).length, groupLimits[id]])];
+  $("groupClassTabs").replaceChildren(...tabs.map(([id, label, n, limit]) => {
+    const b = el("button", "seg-btn", label);
+    b.type = "button";
+    b.setAttribute("aria-pressed", String(id === classTab));
+    b.append(" ", el("span", "seg-n", limit ? `${n}/${limit}` : String(n)));
+    b.addEventListener("click", () => { classTab = id; render(); });
+    return b;
+  }));
+}
+// Lớp đa số của các thành viên (nhóm mới nhập từ Sheet); không xác định được thì lớp mặc định
+function majorityClass(members) {
+  const count = {};
+  Object.keys(members || {}).forEach(k => { const c = byKey.get(k)?.classId; if (CLASSES[c]) count[c] = (count[c] || 0) + 1; });
+  return Object.entries(count).sort((a, b) => b[1] - a[1])[0]?.[0] || DEFAULT_GROUP_CLASS;
+}
+$("groupClassSelect").replaceChildren(...Object.entries(CLASSES).map(([id, c]) => new Option(c.name, id)));
+$("groupClassSelect").addEventListener("change", () => renderPick());
 
 // --- Thêm / sửa nhóm ---
 // Ô đề tài gõ tự do: khớp tên đề tài có sẵn (hoặc dạng "Đề tài 1: …") thì dùng lại, chưa có thì tạo mới khi lưu.
@@ -176,6 +207,7 @@ function renderPick() {
     const li = el("li");
     const text = el("span", null, [s.name || s.id, s.studentId, classShort(s)].filter(Boolean).join(" · "));
     if (other) text.append(el("small", "muted", ` · đang ở nhóm ${other.name}`));
+    if (s.classId !== $("groupClassSelect").value) text.append(el("small", "warn", ` · khác lớp với nhóm`));
     const b = el("button", other ? "btn btn-ghost btn-sm" : "btn btn-primary btn-sm", other ? "Chuyển vào" : "Thêm");
     b.type = "button";
     b.addEventListener("click", () => addMember(s));
@@ -204,6 +236,7 @@ function loadDraft(g) {
   };
   const f = $("groupForm");
   f.name.value = g?.name || "";
+  $("groupClassSelect").value = g ? groupClass(g) : classTab || DEFAULT_GROUP_CLASS;
   setTopicInput(g?.topicId);
   $("groupMemberSearch").value = "";
   renderDraft();
@@ -217,6 +250,7 @@ function setMode(mode, g = null) {
   $("groupMode").querySelectorAll(".seg-btn").forEach(b => b.setAttribute("aria-checked", String(b.dataset.mode === mode)));
   $("groupPickField").hidden = mode !== "existing";
   $("groupNameField").hidden = mode === "existing";
+  $("groupClassField").hidden = mode === "existing";
   $("groupTopicField").hidden = mode === "existing";
   $("groupFormTitle").textContent = mode === "edit" ? "Sửa nhóm" : "Thêm nhóm";
   $("groupFormSave").textContent = mode === "existing" ? "Thêm vào nhóm" : mode === "new" ? "Tạo nhóm" : "Lưu";
@@ -224,7 +258,7 @@ function setMode(mode, g = null) {
   if (mode === "existing") {
     const list = sortedGroups();
     $("groupPickSelect").replaceChildren(new Option(list.length ? "Chọn nhóm" : "Chưa có nhóm nào", ""),
-      ...list.map(x => new Option(`${x.name} · ${groupSize(x)}/${GROUP_MAX}${groupLeader(x) ? ` · trưởng nhóm ${x.members[groupLeader(x)].name}` : ""}`, x.id)));
+      ...list.map(x => new Option(`${x.name} · ${CLASSES[groupClass(x)].short} · ${groupSize(x)}/${GROUP_MAX}${groupLeader(x) ? ` · trưởng nhóm ${x.members[groupLeader(x)].name}` : ""}`, x.id)));
     $("groupPickSelect").value = g?.id || "";
     loadDraft(g);
   } else loadDraft(mode === "edit" ? g : null);
@@ -258,7 +292,8 @@ const groupDoc = (base, fields) => {
   const leader = wanted && fields.members[wanted] ? wanted : Object.keys(fields.members)[0] || null;
   // Yêu cầu xin vào nhóm còn chờ duyệt: giữ lại, trừ người đã là thành viên
   const requests = Object.fromEntries(Object.entries(fields.requests ?? base?.requests ?? {}).filter(([k, v]) => v && !fields.members[k]));
-  return { name: fields.name, topicId: fields.topicId || null, members: fields.members, pending: fields.pending, leader, requests, createdAt: base?.createdAt || new Date() };
+  const classId = CLASSES[fields.classId] ? fields.classId : base ? groupClass(base) : DEFAULT_GROUP_CLASS;
+  return { name: fields.name, topicId: fields.topicId || null, classId, members: fields.members, pending: fields.pending, leader, requests, createdAt: base?.createdAt || new Date() };
 };
 
 async function submitGroup(e) {
@@ -284,11 +319,29 @@ async function submitGroup(e) {
     await replaceDocuments([
       ...(newTopic ? [{ path: `topics/${newTopic.id}`, data: { name: newTopic.name, order: null } }] : []),
       ...moved,
-      { path: `groups/${editing?.id || newId()}`, data: groupDoc(editing, { name, topicId, members: draft.members, pending: draft.pending, leader: draft.leader }) },
+      { path: `groups/${editing?.id || newId()}`, data: groupDoc(editing, { name, topicId, classId: formMode === "existing" ? groupClass(editing) : $("groupClassSelect").value, members: draft.members, pending: draft.pending, leader: draft.leader }) },
     ]);
     $("groupDialog").close();
   } catch (err) { fail(`Không lưu được: ${err.code || err.message}`); }
   finally { $("groupFormSave").disabled = false; }
+}
+
+// Chuyển nhóm sang lớp kia (hai lớp), có xác nhận; báo số thành viên đang thuộc lớp khác với lớp mới
+async function moveGroupClass(g) {
+  const from = groupClass(g);
+  const to = Object.keys(CLASSES).find(id => id !== from);
+  if (!to) return;
+  const members = groupMembers(g);
+  const otherClass = members.filter(m => byKey.get(m.key)?.classId !== to).length;
+  const ok = await confirmDialog({
+    title: "Đổi lớp cho nhóm",
+    message: `Chuyển nhóm ${g.name} từ lớp ${CLASSES[from].short} sang lớp ${CLASSES[to].short}?`
+      + (otherClass ? ` Nhóm có ${otherClass}/${members.length} thành viên không học lớp ${CLASSES[to].short}; họ vẫn ở trong nhóm.` : ""),
+    confirmLabel: `Chuyển sang ${CLASSES[to].short}`,
+  });
+  if (!ok) return;
+  try { await replaceDocuments([{ path: `groups/${g.id}`, data: groupDoc(g, { ...groupData(g), classId: to }) }]); $("groupErr").textContent = ""; }
+  catch (err) { $("groupErr").textContent = `Không đổi lớp được: ${err.code || err.message}`; }
 }
 
 async function removeGroup(g) {
@@ -406,7 +459,7 @@ $("groupImportApply").addEventListener("click", async () => {
     await replaceDocuments([
       ...newTopics.map(t => ({ path: `topics/${t.id}`, data: { name: t.name, order: t.order } })),
       ...moved.map(m => ({ path: `groups/${m.group.id}`, data: groupDoc(m.group, m.data) })),
-      ...plan.map(p => ({ path: `groups/${p.id}`, data: groupDoc(p.existing, p) })),
+      ...plan.map(p => ({ path: `groups/${p.id}`, data: groupDoc(p.existing, p.existing ? p : { ...p, classId: majorityClass(p.members) }) })),
     ]);
     importPlan = null;
     $("groupImportText").value = "";
@@ -429,6 +482,136 @@ $("groupImportBtn").addEventListener("click", () => { $("groupImportErr").textCo
 ["groupDialog", "topicDialog", "groupImportDialog"].forEach(id => wireDialog($(id)));
 
 // context: { setBadge }
+// --- Sinh viên theo tình trạng nhóm ---
+let gsTab = "free", atgStudent = null;
+const groupOfStudent = s => groupOfKey(keyCache.get(s.id));
+
+function renderStudents() {
+  const withGroup = students.map(s => ({ s, g: groupOfStudent(s) }));
+  const free = withGroup.filter(x => !x.g), grouped = withGroup.filter(x => x.g);
+  $("gsFreeN").textContent = free.length;
+  $("gsGroupedN").textContent = grouped.length;
+  $("gsAllN").textContent = withGroup.length;
+  $("gsFreeN").parentElement.classList.toggle("is-warn", free.length > 0);
+  document.querySelectorAll("#gsTabs .seg-btn").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.tab === gsTab)));
+  const q = normalize($("gsSearch").value);
+  const list = (gsTab === "free" ? free : gsTab === "grouped" ? grouped : withGroup)
+    .filter(({ s }) => !q || normalize(`${s.name} ${s.studentId} ${s.id}`).includes(q))
+    .sort((a, b) => (a.s.name || "").localeCompare(b.s.name || "", "vi"));
+  $("gsRows").replaceChildren(...list.map(({ s, g }, i) => {
+    const tr = el("tr");
+    const who = el("td");
+    who.append(el("b", null, s.name || s.id), el("div", "muted gs-mail", s.id));
+    const groupCell = el("td");
+    if (g) {
+      const lead = groupLeader(g) === keyCache.get(s.id);
+      groupCell.append(el("span", "chip chip-muted", lead ? `★ ${g.name}` : g.name));
+      if (lead) groupCell.firstChild.title = "Trưởng nhóm";
+      // Lớp của sinh viên khác lớp của nhóm (vd. vừa được duyệt đổi lớp): nhắc admin chuyển nhóm
+      if (CLASSES[s.classId] && groupClass(g) !== s.classId) groupCell.append(" ", el("span", "chip chip-warn", `nhóm lớp ${CLASSES[groupClass(g)].short}`));
+    } else groupCell.append(el("span", "chip chip-warn", "Chưa có nhóm"));
+    const act = el("td", "cell-act");
+    const b = el("button", g ? "btn btn-ghost btn-sm" : "btn btn-primary btn-sm", g ? "Chuyển nhóm" : "Thêm vào nhóm");
+    b.type = "button";
+    b.setAttribute("aria-label", `${g ? "Chuyển nhóm cho" : "Thêm vào nhóm:"} ${s.name || s.id}`);
+    b.addEventListener("click", () => openAddToGroup(s));
+    act.append(b);
+    tr.append(el("td", "mono", String(i + 1)), who, el("td", "mono", s.studentId || "—"), el("td", null, classShort(s) || "—"), groupCell, act);
+    return tr;
+  }));
+  if (!list.length) {
+    const tr = el("tr"), td = el("td", "muted", q ? "Không có sinh viên khớp tìm kiếm." : gsTab === "free" ? "Mọi sinh viên đều đã có nhóm." : "Chưa có sinh viên.");
+    td.colSpan = 6;
+    tr.append(td);
+    $("gsRows").replaceChildren(tr);
+  }
+}
+
+// Dialog: chọn nhóm cho một sinh viên. Nhóm đầy không chọn được; nhóm hiện tại của bạn đó không có trong danh sách.
+function openAddToGroup(s) {
+  atgStudent = s;
+  const current = groupOfStudent(s);
+  $("atgTitle").textContent = current ? "Chuyển nhóm" : "Thêm vào nhóm";
+  $("atgSave").textContent = current ? "Chuyển sang nhóm này" : "Thêm vào nhóm";
+  const who = $("atgWho");
+  who.replaceChildren(el("b", null, s.name || s.id), el("span", "muted", [s.studentId, classShort(s), s.id].filter(Boolean).join(" · ")));
+  $("atgNote").textContent = current ? `Đang ở “${current.name}”. Chuyển nhóm sẽ bỏ bạn này khỏi nhóm cũ.` : "";
+  // Nhóm cùng lớp với sinh viên lên trước; khác lớp ghi rõ
+  const options = sortedGroups().filter(g => g.id !== current?.id)
+    .sort((a, b) => Number(groupClass(b) === s.classId) - Number(groupClass(a) === s.classId)).map(g => {
+    const n = groupSize(g), lead = groupLeader(g);
+    const o = new Option(`${g.name} · ${CLASSES[groupClass(g)].short}${groupClass(g) !== s.classId ? " (khác lớp)" : ""} · ${n}/${GROUP_MAX}${lead ? ` · trưởng nhóm ${g.members[lead].name}` : ""}${n >= GROUP_MAX ? " · đủ người" : ""}`, g.id);
+    o.disabled = n >= GROUP_MAX;
+    return o;
+  });
+  $("atgGroup").replaceChildren(new Option(options.length ? "Chọn nhóm" : "Chưa có nhóm nào", ""), ...options);
+  $("atgGroup").value = "";
+  $("atgErr").textContent = "";
+  $("addToGroupDialog").showModal();
+}
+
+$("atgForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const s = atgStudent, target = groups.find(g => g.id === $("atgGroup").value);
+  if (!s) return;
+  if (!target) { $("atgErr").textContent = "Chọn nhóm."; return; }
+  if (groupSize(target) >= GROUP_MAX) { $("atgErr").textContent = `Nhóm ${target.name} đã đủ ${GROUP_MAX} người.`; return; }
+  const key = keyCache.get(s.id);
+  const current = groupOfStudent(s);
+  const data = groupData(target);
+  data.members[key] = { name: s.name || s.id, studentId: s.studentId || null };
+  if (s.studentId) delete data.pending[cleanStudentId(s.studentId)]; // người này đang được giữ chỗ theo MSSV thì bỏ chỗ giữ
+  delete data.requests[key]; // đang xin vào nhóm này thì yêu cầu coi như đã duyệt
+  const ops = [{ path: `groups/${target.id}`, data: groupDoc(target, data) }];
+  if (current) { const old = groupData(current); delete old.members[key]; ops.push({ path: `groups/${current.id}`, data: groupDoc(current, old) }); }
+  $("atgSave").disabled = true;
+  try { await replaceDocuments(ops); $("addToGroupDialog").close(); }
+  catch (err) { $("atgErr").textContent = `Không lưu được: ${err.code || err.message}`; }
+  finally { $("atgSave").disabled = false; }
+});
+$("gsTabs").addEventListener("click", e => { const b = e.target.closest(".seg-btn"); if (b) { gsTab = b.dataset.tab; renderStudents(); } });
+$("gsSearch").addEventListener("input", renderStudents);
+wireDialog($("addToGroupDialog"));
+
+// --- Cấu hình: bật / tắt sinh viên tạo nhóm, số nhóm tối đa từng lớp (server/rules.js chặn thật; admin luôn tạo được) ---
+function openGroupConfig() {
+  const f = $("groupConfigForm");
+  f.creation.checked = creationOpen;
+  $("groupConfigLimits").replaceChildren(...Object.entries(CLASSES).map(([id, c]) => {
+    const n = groups.filter(g => groupClass(g) === id).length;
+    const row = el("label", "cfg-limit");
+    const input = Object.assign(el("input"), { name: `limit-${id}`, type: "number", min: 1, max: 500, step: 1, placeholder: "Không giới hạn", value: groupLimits[id] ?? "" });
+    input.inputMode = "numeric";
+    const text = el("span", "cfg-limit-text");
+    text.append(el("b", null, c.name), el("small", null, `Hiện có ${n} nhóm`));
+    row.append(text, input);
+    return row;
+  }));
+  $("groupConfigErr").textContent = "";
+  $("groupConfigDialog").showModal();
+}
+$("groupConfigBtn").addEventListener("click", openGroupConfig);
+$("groupConfigForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const f = $("groupConfigForm");
+  const limits = {};
+  for (const id of Object.keys(CLASSES)) {
+    const raw = f[`limit-${id}`].value.trim();
+    if (!raw) { limits[id] = null; continue; }
+    const n = Number(raw);
+    if (!Number.isInteger(n) || n < 1 || n > 500) { $("groupConfigErr").textContent = `Số nhóm tối đa của ${CLASSES[id].short}: nhập số nguyên từ 1 đến 500, hoặc để trống.`; return; }
+    limits[id] = n;
+  }
+  $("groupConfigSave").disabled = true;
+  try {
+    // merge: chỉ đổi cấu hình nhóm, giữ Zalo và buổi học của schedule/config
+    await writeDocuments([{ path: "schedule/config", data: { groupCreation: f.creation.checked, groupLimits: limits } }]);
+    $("groupConfigDialog").close();
+  } catch (error) { $("groupConfigErr").textContent = `Không lưu được: ${error.code || error.message}`; }
+  finally { $("groupConfigSave").disabled = false; }
+});
+wireDialog($("groupConfigDialog"));
+
 export function startGroups(context = {}) {
   ctx = context;
   let gen = 0;
@@ -436,6 +619,11 @@ export function startGroups(context = {}) {
   const stops = [
     watchCollection("groups", list => { groups = list; render(); }, fail),
     watchCollection("topics", list => { topics = list.map(t => ({ ...t, order: t.order ?? null })); render(); }, fail),
+    watchDocument("schedule/config", cfg => {
+      creationOpen = cfg?.groupCreation !== false;
+      groupLimits = Object.fromEntries(Object.keys(CLASSES).map(id => { const v = cfg?.groupLimits?.[id]; return [id, Number.isInteger(v) && v >= 1 ? v : null]; }));
+      render();
+    }, fail),
     watchCollection("students", list => {
       students = list;
       const my = ++gen;

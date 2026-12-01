@@ -6,6 +6,7 @@ import {
 } from "../lib/firebase.js";
 import { attendanceCode, attendanceQrPayload, bestRecordByStudent, formatAttendanceTime } from "../lib/attendance.js";
 import { CLASSES, applySessionEdits } from "./course.js";
+import { statusBar, pct, attended } from "../components/att-stats.js";
 
 import "mapbox-gl/dist/mapbox-gl.css";
 import "../styles/attendance.css";
@@ -477,19 +478,44 @@ export function startAttendanceAdmin(user, classIds = null) {
     const sidOf = email => studentByEmail.get(String(email || "").toLowerCase())?.studentId || "";
     const matches = (name, email) => !query || fold(`${name} ${email} ${sidOf(email)}`).includes(query);
     const allShown = [...bestRecordByStudent(records).values()];
-    const shown = allShown.filter(record => matches(record.studentName, record.studentEmail));
-    tbody.replaceChildren(...shown.map(record => recordRow(null, record, { name: record.studentName, email: record.studentEmail, studentId: sidOf(record.studentEmail) })));
     const recorded = new Set(allShown.map(record => String(record.studentEmail || "").toLowerCase()));
-    const missing = classStudents
-      .filter(student => !recorded.has(String(student.email || student.id).toLowerCase()))
+    const allMissing = classStudents.filter(student => !recorded.has(String(student.email || student.id).toLowerCase()));
+    renderRunStats(allShown, allMissing);
+    // Đã điểm danh ở trên (Có mặt → Ngoại lệ → Bị từ chối, cùng nhóm thì theo tên), chưa điểm danh ở dưới
+    const order = record => record.retryAllowed ? 2 : record.status === "present" ? 0 : record.status === "excused" ? 1 : 2;
+    const byName = (a, b) => String(a || "").localeCompare(String(b || ""), "vi");
+    const shown = allShown.filter(record => matches(record.studentName, record.studentEmail))
+      .sort((a, b) => order(a) - order(b) || byName(a.studentName, b.studentName));
+    tbody.replaceChildren(...shown.map(record => recordRow(null, record, { name: record.studentName, email: record.studentEmail, studentId: sidOf(record.studentEmail) })));
+    const missing = allMissing
       .filter(student => matches(student.name, student.email || student.id))
-      .sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "vi"));
-    // Chưa điểm danh lên đầu để giảng viên bấm nhanh
-    tbody.prepend(...missing.map(student => recordRow(student, null, { name: student.name, email: student.email || student.id, studentId: student.studentId })));
+      .sort((a, b) => byName(a.name, b.name));
+    tbody.append(...missing.map(student => recordRow(student, null, { name: student.name, email: student.email || student.id, studentId: student.studentId })));
     if (!shown.length && !missing.length) {
       const tr = document.createElement("tr"), td = el("td", "muted", query ? "Không có sinh viên khớp tìm kiếm." : "Lớp chưa có sinh viên.");
       td.colSpan = 4; tr.append(td); tbody.append(tr);
     }
+  }
+
+  // Thống kê buổi đang chọn: số lớn "đã điểm danh X/Y", tỉ lệ, thanh trạng thái (không phụ thuộc ô tìm kiếm)
+  function renderRunStats(records, missing) {
+    const counts = { present: 0, excused: 0, rejected: 0, missing: missing.length };
+    records.forEach(record => {
+      if (record.retryAllowed) counts.rejected++;
+      else if (record.status === "present") counts.present++;
+      else if (record.status === "excused") counts.excused++;
+      else counts.rejected++;
+    });
+    const total = records.length + missing.length;
+    const done = attended(counts);
+    const box = $("attendanceStats");
+    const head = el("div", "att-run-head");
+    const big = el("div", "att-run-big");
+    big.append(el("b", null, `${done}/${total}`), el("span", null, "đã điểm danh"));
+    const rate = el("div", `att-run-rate${total && done === total ? " is-full" : ""}`);
+    rate.append(el("b", null, total ? `${pct(done, total)}%` : "—"), el("span", null, "tỉ lệ có mặt"));
+    head.append(big, rate);
+    box.replaceChildren(head, statusBar(counts, total));
   }
 
   // Phiên để gắn bản ghi điểm danh tay: phiên đang mở của buổi này, không thì lần mở gần nhất.

@@ -5,7 +5,13 @@
 // requests: { memberKey: { name, studentId } | null }: sinh viên xin vào nhóm, chờ trưởng nhóm duyệt.
 // topics/{id} = { name, order }. Quyền ghi kiểm tra ở server/rules.js.
 
-export const GROUP_MAX = 6; // khớp GROUP_MAX trong server/rules.js
+import { CLASSES } from "../scripts/course.js";
+
+export const GROUP_MAX = 6;
+// Nhóm thuộc một lớp (groups/{id}.classId). Nhóm tạo trước khi chia theo lớp chưa ghi lớp: coi như DEFAULT_GROUP_CLASS.
+// Khớp groupClass trong server/rules.js.
+export const DEFAULT_GROUP_CLASS = "modern";
+export const groupClass = g => (CLASSES[g?.classId] ? g.classId : DEFAULT_GROUP_CLASS); // khớp GROUP_MAX trong server/rules.js
 export const GROUP_MIN = 4; // khớp GROUP_MIN trong server/rules.js: sinh viên tạo nhóm phải đủ 4 người; dưới 4 thì hiện cảnh báo
 
 // Băm email làm khoá thành viên (khớp memberKey trong server/rules.js): sinh viên xem nhóm mà không thấy email của nhau
@@ -114,7 +120,7 @@ export function parseGroupSheet(text) {
 
 // Nhóm ở dạng ghi lại được: bỏ các khoá null do sinh viên rời nhóm
 export const groupData = g => ({
-  name: g.name, topicId: g.topicId || null, leader: g.leader || null,
+  name: g.name, topicId: g.topicId || null, classId: groupClass(g), leader: g.leader || null,
   requests: Object.fromEntries(filledEntries(g.requests)),
   members: Object.fromEntries(groupMembers(g).map(({ key, name, studentId }) => [key, { name, studentId }])),
   pending: Object.fromEntries(groupPending(g).map(({ studentId, name }) => [studentId, { name }])),

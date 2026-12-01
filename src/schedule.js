@@ -396,6 +396,78 @@ function outcomeFor(live) {
         : "Bạn hiện không có mặt ở lớp.";
 }
 
+// Thẻ kết quả điểm danh: thành công / chưa được (quét lại) / được điểm danh lại / vắng; có nút hành động
+const RESULT_ICON = {
+  ok: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  fail: '<path d="M12 8v5M12 16.5v.5"/><circle cx="12" cy="12" r="9"/>',
+  retry: '<path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3M18 3v4h-4M6 21v-4h4"/>',
+  absent: '<path d="M7 7l10 10M17 7L7 17"/>',
+};
+const timeOf = value => { const d = value?.toDate?.() || (value instanceof Date ? value : null); return d ? d.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }) : ""; };
+function resultCard(live, many) {
+  const shown = shownFor(live);
+  if (!shown) return null;
+  const kind = recordFor(live)?.retryAllowed ? "retry" : canSelfRetry(shown) ? "fail" : passedAttendance(shown) ? "ok" : "absent";
+  const prefix = many || live.classId !== me?.classId ? `${CLASSES[live.classId]?.short || live.classId} · ` : "";
+  const text = {
+    ok: ["Điểm danh thành công", `${prefix}Buổi ${Number(live.sessionIndex) + 1}${timeOf(shown.submittedAt) ? ` · ghi nhận lúc ${timeOf(shown.submittedAt)}` : ""}`],
+    fail: ["Chưa điểm danh được", `${prefix}Hãy đứng trong phòng học, bật định vị (GPS) rồi quét lại.`],
+    retry: ["Bạn được điểm danh lại", `${prefix}Quét mã mới trên màn hình lớp.`],
+    absent: ["Bạn được ghi nhận vắng", `${prefix}Nếu chưa đúng, hãy liên hệ giảng viên.`],
+  }[kind];
+  const card = el("div", `att-res att-res-${kind}`);
+  const icon = el("span", "att-res-ic");
+  icon.append(svgIcon(RESULT_ICON[kind]));
+  const words = el("div", "att-res-text");
+  words.append(el("b", null, text[0]), el("span", null, text[1]));
+  card.append(icon, words);
+  if (kind === "fail" || kind === "retry") {
+    const again = el("button", "btn btn-primary btn-sm", "Quét lại");
+    again.type = "button";
+    again.addEventListener("click", () => $("scanAttendanceBtn").click());
+    card.append(again);
+  }
+  return card;
+}
+function renderResult(lives, many) {
+  // Dialog gắn với một buổi thì chỉ hiện kết quả buổi đó
+  const target = attIndex === null ? lives : lives.filter(live => live.classId !== me?.classId || Number(live.sessionIndex) === attIndex);
+  const cards = target.map(live => resultCard(live, many)).filter(Boolean);
+  $("studentAttendanceResult").replaceChildren(...cards);
+  $("attendanceDialog").classList.toggle("has-ok", cards.length > 0 && cards.every(c => c.classList.contains("att-res-ok")));
+}
+
+// Tiến trình sau khi đọc được mã: read → locate → send (null = ẩn)
+const STEPS = ["read", "locate", "send"];
+function setProgress(step) {
+  $("attProgress").hidden = !step;
+  const at = STEPS.indexOf(step);
+  $("attProgress").querySelectorAll("li").forEach(li => {
+    const i = STEPS.indexOf(li.dataset.step);
+    li.className = i < at ? "is-done" : i === at ? "is-active" : "";
+  });
+}
+
+// Vị trí: xin sẵn khi sinh viên bắt đầu quét / gõ mã (hộp hỏi quyền hiện sớm, lúc gửi khỏi chờ GPS),
+// dùng lại nếu lấy trong 60 giây. Toạ độ chỉ nằm trong bộ nhớ để tính khoảng cách, không gửi đi.
+let warm = null; // { at, promise }
+const askPosition = () => new Promise(resolve => {
+  if (!navigator.geolocation) return resolve(null);
+  navigator.geolocation.getCurrentPosition(resolve, () => resolve(null), { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+});
+function warmLocation() {
+  if (warm && Date.now() - warm.at < 45_000) return;
+  warm = { at: Date.now(), promise: askPosition() };
+}
+async function currentPosition() {
+  if (warm && Date.now() - warm.at < 60_000) {
+    const position = await warm.promise;
+    if (position) return position;
+  }
+  warm = null;
+  return askPosition();
+}
+
 function renderStudentAttendance() {
   const lives = liveSessions();
   const open = lives.filter(needsAttendance);
@@ -412,9 +484,7 @@ function renderStudentAttendance() {
   $("scanAttendanceBtn").querySelector("span").textContent = open.some(live => recordFor(live)) ? "Quét lại QR" : "Quét QR điểm danh";
   $("attendanceCodeForm").hidden = !canScan || submitting;
   $("scanAttendanceBtn").disabled = !canScan;
-  $("studentAttendanceResult").textContent = lives
-    .map(live => { const outcome = outcomeFor(live); return outcome && (many ? `${CLASSES[live.classId]?.short || live.classId}: ${outcome}` : outcome); })
-    .filter(Boolean).join("\n");
+  renderResult(lives, many);
   // Phiên của lớp mình đang mở mà chưa điểm danh: nút "Điểm danh ngay" trên thanh lịch, ô buổi đó nhấp nháy
   const mineOpen = open.find(live => live.classId === me?.classId);
   $("liveBtn").hidden = !mineOpen;
@@ -448,6 +518,8 @@ function stopCamera() {
   cameraControls = null;
   cameraOpen = false;
   $("attendanceCamera").hidden = true;
+  $("attendanceCamera").classList.remove("is-starting");
+  $("attendanceDialog").classList.remove("is-camera");
   renderStudentAttendance();
 }
 
@@ -471,6 +543,7 @@ async function handleAttendanceQr(raw) {
     $("studentAttendanceErr").textContent = "Mã đã hết hạn hoặc phiên điểm danh đã kết thúc. Hãy quét mã mới trên màn hình lớp.";
     return;
   }
+  navigator.vibrate?.(40);
   stopCamera();
   if (!needsAttendance(live)) { $("studentAttendanceErr").textContent = "Bạn đã điểm danh buổi này."; return; }
   await submitAttendance(decoded, live);
@@ -480,6 +553,7 @@ async function handleAttendanceQr(raw) {
 async function submitAttendance(decoded, live) {
   if (submitting) return;
   submitting = true;
+  setProgress("read"); // quét QR, nhập mã hay mở từ link đều hiện đủ các bước
   try { await sendAttendance(decoded, live); }
   finally { submitting = false; renderStudentAttendance(); }
 }
@@ -489,22 +563,22 @@ async function sendAttendance(decoded, live) {
   $("scanAttendanceBtn").hidden = true;
   $("scanAttendanceBtn").disabled = true;
   $("attendanceCodeForm").hidden = true;
-  $("studentAttendanceErr").textContent = "Đang gửi điểm danh…";
+  $("studentAttendanceErr").textContent = "";
+  $("studentAttendanceResult").replaceChildren();
+  setProgress("locate");
   try {
-    const config = await readDocument("attendance/config");
+    const [config, position] = await Promise.all([readDocument("attendance/config"), currentPosition()]);
     if (!config?.center || !Number.isFinite(config.radiusMeters) || !Number.isFinite(config.accuracyThresholdMeters)) throw new Error("Phiên điểm danh chưa sẵn sàng. Hãy báo giảng viên.");
     let gpsResult = "unavailable", accuracyMeters = null;
-    if (navigator.geolocation) {
-      try {
-        const position = await new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }));
-        // Tọa độ chỉ tồn tại trong bộ nhớ cho phép tính khoảng cách và không được gửi/lưu.
-        const point = { latitude: position.coords.latitude, longitude: position.coords.longitude };
-        accuracyMeters = position.coords.accuracy;
-        gpsResult = accuracyMeters > config.accuracyThresholdMeters
-          ? "poor_accuracy"
-          : distanceMeters(point, config.center) <= config.radiusMeters ? "inside" : "outside";
-      } catch { gpsResult = "unavailable"; }
+    if (position) {
+      // Tọa độ chỉ tồn tại trong bộ nhớ cho phép tính khoảng cách và không được gửi/lưu.
+      const point = { latitude: position.coords.latitude, longitude: position.coords.longitude };
+      accuracyMeters = position.coords.accuracy;
+      gpsResult = accuracyMeters > config.accuracyThresholdMeters
+        ? "poor_accuracy"
+        : distanceMeters(point, config.center) <= config.radiusMeters ? "inside" : "outside";
     }
+    setProgress("send");
     const status = gpsResult === "inside" ? "present" : "rejected";
     const id = `${decoded.sessionId}_${me.email}`;
     const submission = {
@@ -526,9 +600,12 @@ async function sendAttendance(decoded, live) {
       await saveAttendanceRecord(id, submission);
       liveRecords.set(live.sessionId, { id, ...submission, attemptCount: 1, status, submittedAt: new Date() });
     }
+    warm = null; // lần sau lấy vị trí mới
+    setProgress(null);
     renderStudentAttendance();
     $("studentAttendanceErr").textContent = "";
   } catch (e) {
+    setProgress(null);
     if (import.meta.env.DEV && e.code === "auth/invalid-refresh-token") {
       await signOutUser();
       $("loginErr").textContent = "Phiên đăng nhập Auth Emulator đã hết hạn. Đăng nhập nhanh · Sinh viên rồi thử quét lại.";
@@ -544,7 +621,11 @@ async function sendAttendance(decoded, live) {
 }
 
 // Nhập mã 4 ký tự thay cho quét QR: so với token đang mở của lớp rồi gửi như một lượt quét
-$("attendanceCodeInput").addEventListener("input", e => { e.target.value = e.target.value.toUpperCase().replace(/[^0-9A-F]/g, ""); });
+$("attendanceCodeInput").addEventListener("input", e => {
+  e.target.value = e.target.value.toUpperCase().replace(/[^0-9A-F]/g, "");
+  if (e.target.value) warmLocation();
+  if (e.target.value.length === 4 && !submitting) $("attendanceCodeForm").requestSubmit(); // đủ 4 ký tự là gửi luôn
+});
 $("attendanceCodeForm").addEventListener("submit", async e => {
   e.preventDefault();
   const code = $("attendanceCodeInput").value.trim().toUpperCase();
@@ -570,8 +651,11 @@ $("scanAttendanceBtn").addEventListener("click", async () => {
   }
   if (!navigator.mediaDevices?.getUserMedia) { $("studentAttendanceErr").textContent = "Trình duyệt không hỗ trợ camera. Hãy mở trang này trên điện thoại bằng HTTPS."; return; }
   cameraOpen = true;
+  warmLocation();
   $("scanAttendanceBtn").hidden = true;
   $("attendanceCamera").hidden = false;
+  $("attendanceCamera").classList.add("is-starting");
+  $("attendanceDialog").classList.add("is-camera");
   $("scanAttendanceBtn").disabled = true;
   try {
     const { BrowserQRCodeReader } = await import("@zxing/browser");
@@ -579,9 +663,14 @@ $("scanAttendanceBtn").addEventListener("click", async () => {
     cameraControls = await reader.decodeFromConstraints({ video: { facingMode: { ideal: "environment" } } }, $("attendanceVideo"), result => {
       if (result) handleAttendanceQr(result.getText());
     });
+    $("attendanceCamera").classList.remove("is-starting");
   } catch (e) {
     stopCamera();
-    $("studentAttendanceErr").textContent = `Không mở được camera: ${e.message || e}`;
+    $("studentAttendanceErr").textContent = e?.name === "NotAllowedError"
+      ? "Bạn chưa cho phép trang dùng camera. Bật quyền camera trong cài đặt trình duyệt, hoặc nhập mã 4 ký tự bên dưới."
+      : e?.name === "NotFoundError" || e?.name === "OverconstrainedError"
+        ? "Không tìm thấy camera trên máy. Hãy nhập mã 4 ký tự bên dưới."
+        : `Không mở được camera: ${e.message || e}`;
   }
 });
 $("stopAttendanceScan").addEventListener("click", stopCamera);
@@ -604,7 +693,9 @@ function renderAttendanceDialog() {
   const cls = CLASSES[me?.classId];
   const s = attIndex !== null ? cls?.sessions[attIndex] : null;
   const today = todayVn();
-  const readonly = !!s && s.date !== today;
+  // Buổi đang mở phiên (kể cả buổi đã qua được mở lại để điểm danh bù) thì luôn quét được
+  const liveNow = attIndex !== null && liveSessions().some(live => live.classId === me?.classId && Number(live.sessionIndex) === attIndex);
+  const readonly = !!s && s.date !== today && !liveNow;
   $("attendanceDialog").classList.toggle("is-readonly", readonly);
   // Khung buổi học đã ghi chủ đề / giờ / phòng: không lặp lại dòng mô tả phiên của lớp mình
   $("attendanceDialog").classList.toggle("has-session", !!s && !liveSessions().some(live => live.classId !== me?.classId));

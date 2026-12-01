@@ -138,22 +138,58 @@
     <div class="panel-page" id="pNhom" data-title="Nhóm" hidden>
       <p class="muted" id="groupSummary" data-meta></p>
       <div class="tools" data-actions>
+        <button class="btn btn-ghost" type="button" id="groupConfigBtn">Cấu hình</button>
         <button class="btn btn-ghost" type="button" id="groupTopicsBtn">Đề tài</button>
         <button class="btn btn-ghost" type="button" id="groupImportBtn">Nhập từ Sheet</button>
         <button class="btn btn-primary" type="button" id="groupAdd">Thêm nhóm</button>
       </div>
-      <input class="group-search group-table-search" id="groupSearch" type="search" placeholder="Tìm nhóm, thành viên, MSSV hoặc đề tài…" aria-label="Tìm nhóm" autocomplete="off">
+      <div class="group-filter-row">
+        <div class="seg" id="groupClassTabs" role="tablist" aria-label="Lọc nhóm theo lớp"></div>
+        <input class="group-search group-table-search" id="groupSearch" type="search" placeholder="Tìm nhóm, thành viên, MSSV hoặc đề tài…" aria-label="Tìm nhóm" autocomplete="off">
+      </div>
       <p class="err" id="groupErr" role="alert"></p>
       <div class="table-wrap">
         <table class="group-table">
-          <thead><tr><th>#</th><th>Nhóm</th><th>Đề tài</th><th>Trưởng nhóm</th><th>Thành viên</th><th>Sĩ số</th><th><span class="sr-only">Thao tác</span></th></tr></thead>
+          <thead><tr><th>#</th><th>Nhóm</th><th>Lớp</th><th>Đề tài</th><th>Trưởng nhóm</th><th>Thành viên</th><th>Sĩ số</th><th><span class="sr-only">Thao tác</span></th></tr></thead>
           <tbody id="groupRows"></tbody>
         </table>
       </div>
-      <details class="group-free" id="groupFreeBox" hidden>
-        <summary id="groupFreeTitle"></summary>
-        <ul class="group-free-list" id="groupFreeList"></ul>
-      </details>
+      <!-- Sinh viên theo tình trạng nhóm: lọc Chưa có nhóm / Có nhóm / Tất cả, tìm, thêm vào (hoặc chuyển sang) nhóm đã chọn -->
+      <section class="gs" id="groupStudents">
+        <div class="gs-head">
+          <h2>Sinh viên</h2>
+          <div class="seg" id="gsTabs" role="tablist" aria-label="Lọc sinh viên theo nhóm">
+            <button class="seg-btn" type="button" role="tab" data-tab="free">Chưa có nhóm <span class="seg-n" id="gsFreeN">0</span></button>
+            <button class="seg-btn" type="button" role="tab" data-tab="grouped">Có nhóm <span class="seg-n" id="gsGroupedN">0</span></button>
+            <button class="seg-btn" type="button" role="tab" data-tab="all">Tất cả <span class="seg-n" id="gsAllN">0</span></button>
+          </div>
+          <input class="group-search gs-search" id="gsSearch" type="search" placeholder="Tìm tên, MSSV hoặc email…" aria-label="Tìm sinh viên" autocomplete="off">
+        </div>
+        <div class="table-wrap">
+          <table class="gs-table">
+            <thead><tr><th>#</th><th>Sinh viên</th><th>MSSV</th><th>Lớp</th><th>Nhóm</th><th><span class="sr-only">Thao tác</span></th></tr></thead>
+            <tbody id="gsRows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Thêm một sinh viên vào nhóm đã chọn (hoặc chuyển nhóm) -->
+      <dialog class="modal modal-sm" id="addToGroupDialog" aria-labelledby="atgTitle">
+        <form id="atgForm" novalidate>
+          <div class="modal-head">
+            <h2 id="atgTitle">Thêm vào nhóm</h2>
+            <button class="btn btn-ghost btn-sm" type="button" data-close>Đóng</button>
+          </div>
+          <div class="atg-who" id="atgWho"></div>
+          <label class="fld">Nhóm <select id="atgGroup"></select></label>
+          <p class="muted atg-note" id="atgNote"></p>
+          <p class="err" id="atgErr" role="alert"></p>
+          <div class="modal-actions">
+            <button class="btn btn-ghost" type="button" data-close>Huỷ</button>
+            <button class="btn btn-primary" type="submit" id="atgSave">Thêm vào nhóm</button>
+          </div>
+        </form>
+      </dialog>
 
       <dialog class="modal" id="groupDialog" aria-labelledby="groupFormTitle">
         <form id="groupForm" novalidate>
@@ -168,7 +204,8 @@
           </div>
           <div class="form-grid">
             <label class="fld span-2" id="groupPickField">Nhóm <select id="groupPickSelect"></select></label>
-            <label class="fld span-2" id="groupNameField">Tên nhóm <input name="name" autocomplete="off" maxlength="60"></label>
+            <label class="fld" id="groupNameField">Tên nhóm <input name="name" autocomplete="off" maxlength="60"></label>
+            <label class="fld" id="groupClassField">Lớp <select id="groupClassSelect"></select></label>
             <div class="fld span-2" id="groupTopicField">
               <label for="groupTopicInput">Đề tài</label>
               <textarea name="topic" id="groupTopicInput" rows="3" maxlength="200" spellcheck="false" placeholder="Gõ tên đề tài, hoặc chọn một đề tài gợi ý bên dưới"></textarea>
@@ -185,6 +222,29 @@
           <div class="modal-actions">
             <button class="btn btn-ghost" type="button" data-close>Huỷ</button>
             <button class="btn btn-primary" type="submit" id="groupFormSave">Lưu</button>
+          </div>
+        </form>
+      </dialog>
+
+      <!-- Cấu hình nhóm (schedule/config): bật / tắt sinh viên tạo nhóm, số nhóm tối đa của từng lớp -->
+      <dialog class="modal modal-sm" id="groupConfigDialog" aria-labelledby="groupConfigTitle">
+        <form id="groupConfigForm" novalidate>
+          <div class="modal-head">
+            <h2 id="groupConfigTitle">Cấu hình nhóm</h2>
+            <button class="btn btn-ghost btn-sm" type="button" data-close>Đóng</button>
+          </div>
+          <label class="cfg-toggle">
+            <input type="checkbox" name="creation" role="switch">
+            <span class="cfg-toggle-ui" aria-hidden="true"></span>
+            <span class="cfg-toggle-text"><b>Cho phép sinh viên tạo nhóm</b><small>Tắt thì sinh viên không tạo nhóm mới được (vẫn xin vào nhóm còn chỗ được). Admin luôn tạo được.</small></span>
+          </label>
+          <p class="cfg-h">Số nhóm tối đa của mỗi lớp</p>
+          <div class="cfg-limits" id="groupConfigLimits"></div>
+          <p class="muted cfg-note">Để trống là không giới hạn. Lớp đạt số nhóm tối đa thì sinh viên lớp đó không tạo thêm nhóm.</p>
+          <p class="err" id="groupConfigErr" role="alert"></p>
+          <div class="modal-actions">
+            <button class="btn btn-ghost" type="button" data-close>Huỷ</button>
+            <button class="btn btn-primary" type="submit" id="groupConfigSave">Lưu</button>
           </div>
         </form>
       </dialog>
@@ -316,6 +376,8 @@
       </dialog>
 
         <p class="muted attendance-records-meta" id="attendanceRecordsMeta"></p>
+        <!-- Thống kê buổi đang chọn: đã điểm danh bao nhiêu / tỉ lệ / theo trạng thái -->
+        <section class="att-run-stats" id="attendanceStats" aria-label="Thống kê điểm danh buổi đang chọn"></section>
         <input class="attendance-report-search attendance-search" id="attendanceSearch" type="search" placeholder="Tìm sinh viên theo tên, email hoặc MSSV…" aria-label="Tìm sinh viên trong bảng điểm danh" autocomplete="off">
         <div class="table-wrap">
           <table class="attendance-table">
@@ -331,13 +393,32 @@
       <!-- Hai bảng tách thành tab để trang không quá dài; bấm "Chi tiết" ở một buổi sẽ chuyển sang tab chi tiết -->
       <div class="attendance-report-bar">
         <div class="seg attendance-report-tabs" role="tablist" aria-label="Bảng báo cáo">
-          <button class="seg-btn" type="button" role="tab" id="attendanceReportTabSlots" aria-controls="attendanceReportSlotsCard" aria-selected="true" aria-pressed="true" data-report-tab="slots">Tổng hợp theo buổi <span class="seg-n" id="attendanceReportTabSlotsN">0</span></button>
+          <button class="seg-btn" type="button" role="tab" id="attendanceReportTabStats" aria-controls="attendanceReportStatsCard" aria-selected="true" aria-pressed="true" data-report-tab="stats">Thống kê</button>
+          <button class="seg-btn" type="button" role="tab" id="attendanceReportTabSlots" aria-controls="attendanceReportSlotsCard" aria-selected="false" aria-pressed="false" data-report-tab="slots">Tổng hợp theo buổi <span class="seg-n" id="attendanceReportTabSlotsN">0</span></button>
           <button class="seg-btn" type="button" role="tab" id="attendanceReportTabDetail" aria-controls="attendanceReportDetailCard" aria-selected="false" aria-pressed="false" data-report-tab="detail">Chi tiết sinh viên</button>
         </div>
         <button class="btn btn-ghost btn-sm" id="attendanceReportExport" type="button">Xuất Excel</button>
       </div>
 
-      <section class="attendance-card attendance-report-card" id="attendanceReportSlotsCard" role="tabpanel" aria-labelledby="attendanceReportTabSlots">
+      <!-- Thống kê: số liệu tổng, theo lớp, biểu đồ tỉ lệ có mặt theo buổi, bảng số liệu -->
+      <section class="attendance-card attendance-report-card att-stats" id="attendanceReportStatsCard" role="tabpanel" aria-labelledby="attendanceReportTabStats">
+        <div class="att-stats-tiles" id="attStatsTiles"></div>
+        <h2 class="att-stats-h">Theo lớp</h2>
+        <div class="att-stats-classes" id="attStatsClasses"></div>
+        <h2 class="att-stats-h">Tỉ lệ có mặt theo buổi</h2>
+        <div id="attStatsChart"></div>
+        <details class="att-stats-table">
+          <summary>Xem dạng bảng</summary>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Lớp</th><th>Buổi</th><th>Ngày</th><th>Có mặt</th><th>Ngoại lệ</th><th>Bị từ chối</th><th>Chưa điểm danh</th><th>Tỉ lệ</th></tr></thead>
+              <tbody id="attStatsRows"></tbody>
+            </table>
+          </div>
+        </details>
+      </section>
+
+      <section class="attendance-card attendance-report-card" id="attendanceReportSlotsCard" role="tabpanel" aria-labelledby="attendanceReportTabSlots" hidden>
         <div class="seg att-class-filter" id="attendanceReportClassFilter" role="group" aria-label="Lọc theo lớp"></div>
         <div class="att-cal" id="attendanceReportSlots" aria-live="polite"></div>
         <p class="empty muted" id="attendanceReportEmpty" hidden>Không có buổi phù hợp bộ lọc.</p>

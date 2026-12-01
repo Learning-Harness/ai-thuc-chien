@@ -170,8 +170,14 @@
         </div>
       </form>
     </div>
+    <!-- Tiến trình sau khi quét / nhập mã: đọc mã → xác định vị trí → gửi -->
+    <ol class="att-progress" id="attProgress" aria-live="polite" hidden>
+      <li data-step="read">Đã đọc mã điểm danh</li>
+      <li data-step="locate">Đang xác định vị trí của bạn</li>
+      <li data-step="send">Gửi điểm danh</li>
+    </ol>
     <p class="err" id="studentAttendanceErr" role="alert"></p>
-    <p class="attendance-result" id="studentAttendanceResult" aria-live="polite"></p>
+    <div class="att-result" id="studentAttendanceResult" aria-live="polite"></div>
     <div class="attendance-camera" id="attendanceCamera" hidden>
       <div class="camera-header">
         <div><p class="camera-kicker">QUÉT MÃ TẠI LỚP</p><h3>Đưa QR vào khung</h3></div>
@@ -179,6 +185,7 @@
       </div>
       <div class="camera-stage">
         <video id="attendanceVideo" playsinline muted></video>
+        <p class="camera-starting" aria-live="polite">Đang mở camera…</p>
         <div class="camera-overlay" aria-hidden="true">
           <div class="camera-frame">
             <i class="camera-corner corner-tl"></i><i class="camera-corner corner-tr"></i>

@@ -2,10 +2,11 @@
 // trưởng nhóm thêm bạn và duyệt / từ chối yêu cầu xin vào nhóm.
 // Chưa có nhóm: xin vào một nhóm còn chỗ (chờ trưởng nhóm duyệt), hoặc tạo nhóm (tên, đề tài, 4–6 người tìm theo tên / MSSV / email).
 // Mỗi thao tác chỉ gửi phần thay đổi; server/rules.js kiểm tra sĩ số, một người một nhóm, tên nhóm và đề tài không trùng.
-import { watchCollection, mergeGroup, createGroup, createTopic, deleteDocument, readDocument, searchStudents } from "../lib/firebase.js";
+import { watchCollection, watchDocument, mergeGroup, createGroup, createTopic, deleteDocument, readDocument, searchStudents } from "../lib/firebase.js";
 import { confirmDialog, wireDialog } from "../components/dialog.js";
 import { CLASSES } from "./course.js";
-import { GROUP_MAX, GROUP_MIN, memberKey, groupMembers, groupPending, groupRequests, groupSize, groupLeader, normalize, cleanStudentId, topicLabel } from "../lib/groups.js";
+import { deadlineLabel, deadlinePassed, deadlineBadge, onDeadlineTick } from "../lib/deadlines.js";
+import { GROUP_MAX, GROUP_MIN, memberKey, groupMembers, groupPending, groupRequests, groupSize, groupLeader, groupClass, normalize, cleanStudentId, topicLabel } from "../lib/groups.js";
 
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -15,6 +16,19 @@ const userError = message => Object.assign(new Error(message), { user: true });
 
 let me = null, myKey = "", groups = [], topics = [], busy = false, uid = 0, loaded = false, filter = "";
 let dialog = null; // { kind: "create" | "edit" | "add", dlg, err } đang mở
+// Nhóm chia theo lớp: sinh viên thấy, xin vào, tạo nhóm của lớp mình. Cấu hình admin ở schedule/config:
+// groupCreation (false = tắt tạo nhóm), groupLimits[lớp] (số nhóm tối đa của lớp). server/rules.js chặn thật.
+let creationOpen = true, classLimit = null;
+const myClass = () => (CLASSES[me?.classId] ? me.classId : "");
+const classGroups = () => groups.filter(g => groupClass(g) === myClass());
+const limitReached = () => classLimit !== null && classGroups().length >= classLimit;
+// Lý do không tạo được nhóm (ngoài hạn chót): [nhãn nút, câu báo] hoặc null
+function blockedReason() {
+  if (!myClass()) return ["Chưa được xếp lớp", "Bạn chưa được xếp lớp nên chưa tạo nhóm được."];
+  if (!creationOpen) return ["Đang khoá tạo nhóm", "Ban tổ chức đang tạm khoá tạo nhóm. Bạn vẫn xin vào nhóm còn chỗ được."];
+  if (limitReached()) return ["Đã đạt số nhóm tối đa", "Lớp đã đạt số nhóm tối đa. Hãy xin vào một nhóm còn chỗ bên dưới."];
+  return null;
+}
 
 const myGroup = () => groups.find(g => g.members?.[myKey]);
 const topicOf = id => topics.find(t => t.id === id);
@@ -145,7 +159,8 @@ function nameTopicFields(group) {
 // taken(key): người đã có trong nhóm; limit: số người còn thêm được.
 // rows: hiện người đã chọn thành danh sách (avatar, tên, MSSV) thay cho chip; fixed: các dòng cố định ở đầu (vd. chính mình,
 // trưởng nhóm); minTotal: số người tối thiểu, chỗ còn thiếu hiện thành dòng nét đứt.
-function memberPicker({ taken, limit, onChange, rows = false, fixed = [], minTotal = 0 }) {
+// classId: chỉ chọn được bạn cùng lớp này (nhóm chia theo lớp); bạn khác lớp vẫn hiện nhưng mờ, ghi "khác lớp".
+function memberPicker({ taken, limit, onChange, rows = false, fixed = [], minTotal = 0, classId = "" }) {
   const picked = new Map(); // key → kết quả tìm
   const listId = `gpResults${++uid}`, inputId = `gpSearch${uid}`;
   const wrap = el("div", rows ? "gp gp-rows" : "gp");
@@ -169,7 +184,8 @@ function memberPicker({ taken, limit, onChange, rows = false, fixed = [], minTot
 
   let results = [], active = -1, seq = 0, timer = 0;
   const full = () => picked.size >= limit;
-  const selectable = r => !r.group && !taken(r.key) && !picked.has(r.key);
+  const otherClass = r => !!classId && r.classId !== classId;
+  const selectable = r => !r.group && !otherClass(r) && !taken(r.key) && !picked.has(r.key);
   const classShort = id => CLASSES[id]?.short || "";
 
   function close() { list.hidden = true; input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant"); active = -1; }
@@ -194,7 +210,7 @@ function memberPicker({ taken, limit, onChange, rows = false, fixed = [], minTot
       li.setAttribute("aria-disabled", String(!ok));
       const top = el("span", "gp-name", r.member.name);
       top.append(el("small", null, [r.member.studentId, classShort(r.classId)].filter(Boolean).map(x => ` · ${x}`).join("")));
-      const note = r.group ? ` · đã có nhóm (${r.group})` : taken(r.key) ? " · đã trong nhóm" : picked.has(r.key) ? " · đã chọn" : "";
+      const note = r.group ? ` · đã có nhóm (${r.group})` : otherClass(r) ? ` · khác lớp (${classShort(r.classId) || "chưa xếp lớp"})` : taken(r.key) ? " · đã trong nhóm" : picked.has(r.key) ? " · đã chọn" : "";
       li.append(top, el("small", null, r.email + note));
       li.addEventListener("mousedown", e => e.preventDefault()); // giữ focus ở ô tìm
       li.addEventListener("click", () => pick(r));
@@ -354,8 +370,28 @@ function setHead(eyebrow, title, sub, actions = []) {
 }
 
 // Dialog tạo nhóm: bên trái tên nhóm và đề tài, bên phải danh sách thành viên (chính mình là trưởng nhóm + 3–5 bạn)
+// Lý do không tạo được nhóm (đạt số nhóm tối đa của lớp, đang khoá tạo nhóm, chưa xếp lớp): không ghi con số
+function quotaBadge(message) {
+  const box = el("span", "quota is-full");
+  box.append(el("span", null, message));
+  return box;
+}
+
+// Nút tạo nhóm; hết hạn chót hoặc đã đủ số nhóm admin cho phép thì khoá
+// (hạn và đồng hồ đếm ngược là nhãn đỏ riêng bên cạnh, deadlineBadge)
+function createButton(cls = "btn-primary") {
+  const over = deadlinePassed(), blocked = blockedReason();
+  const b = el("button", `btn ${cls}`, over ? "Đã hết hạn tạo nhóm" : blocked ? blocked[0] : "+ Tạo nhóm mới");
+  b.type = "button";
+  b.disabled = over || !!blocked;
+  b.addEventListener("click", openCreate);
+  return b;
+}
+
 function openCreate() {
   setErr("");
+  if (deadlinePassed()) { setErr(`Đã hết hạn tạo nhóm (${deadlineLabel()}).`); render(); return; }
+  if (blockedReason()) { setErr(blockedReason()[1]); render(); return; }
   openDialog("create", "Tạo nhóm mới", `Bạn là trưởng nhóm. Nhóm cần ${GROUP_MIN}–${GROUP_MAX} người; tên nhóm và đề tài không trùng nhóm khác.`, err => {
     const form = el("form", "gp-create");
     form.noValidate = true;
@@ -370,7 +406,7 @@ function openCreate() {
       count.classList.toggle("is-ok", n >= GROUP_MIN);
     };
     picker = memberPicker({
-      taken: key => key === myKey, limit: GROUP_MAX - 1, onChange: updateCount, rows: true, minTotal: GROUP_MIN,
+      taken: key => key === myKey, limit: GROUP_MAX - 1, onChange: updateCount, rows: true, minTotal: GROUP_MIN, classId: myClass(),
       fixed: [{ name: me.name || me.email, sub: [me.studentId, "bạn"].filter(Boolean).join(" · "), badge: "★ Trưởng nhóm" }],
     });
     const right = el("div", "gp-create-members");
@@ -391,8 +427,10 @@ function openCreate() {
         if (picker.picked().length + 1 < GROUP_MIN) { picker.focus(); throw userError(`Nhóm cần ít nhất ${GROUP_MIN} người (tính cả bạn).`); }
       } catch (error) { return showErr(error); }
       run(async () => {
+        if (deadlinePassed()) throw userError(`Đã hết hạn tạo nhóm (${deadlineLabel()}).`);
+        if (blockedReason()) throw userError(blockedReason()[1]);
         const topicId = await resolveTopic(fields.topic.value, null);
-        await createGroup(crypto.randomUUID(), { name, topicId, leader: myKey, members: { [myKey]: await myMember(), ...memberEntries(picker.picked()) } });
+        await createGroup(crypto.randomUUID(), { name, topicId, classId: myClass(), leader: myKey, members: { [myKey]: await myMember(), ...memberEntries(picker.picked()) } });
       }, { button: save, denied: "Không tạo được nhóm: có thể một bạn vừa vào nhóm khác, hoặc tên nhóm / đề tài vừa bị nhóm khác dùng. Kiểm tra lại rồi bấm Tạo nhóm." });
     });
     queueMicrotask(() => fields.name.focus());
@@ -434,7 +472,7 @@ function openAdd(group) {
     const save = el("button", "btn btn-primary", "Thêm vào nhóm");
     save.type = "submit";
     let picker = null;
-    picker = memberPicker({ taken: key => !!group.members?.[key], limit: room, onChange: () => { save.disabled = !picker?.picked().length; } });
+    picker = memberPicker({ taken: key => !!group.members?.[key], limit: room, classId: groupClass(group), onChange: () => { save.disabled = !picker?.picked().length; } });
     save.disabled = true;
     form.append(picker.node, formActions(save, err));
     form.addEventListener("submit", e => {
@@ -505,7 +543,7 @@ function renderMine(g) {
   const hero = el("section", "mine-hero");
   const top = el("div", "mine-hero-top");
   const titles = el("div");
-  titles.append(el("p", "eyebrow", "NHÓM CỦA BẠN"), el("h1", "mine-name", g.name));
+  titles.append(el("p", "eyebrow", `NHÓM CỦA BẠN · ${CLASSES[groupClass(g)].short.toUpperCase()}`), el("h1", "mine-name", g.name));
   const topicLine = el("p", topic ? "mine-topic" : "mine-topic is-none", topic ? topicLabel(topic) : "Chưa chọn đề tài");
   titles.append(topicLine);
   const acts = el("div", "mine-acts");
@@ -659,15 +697,20 @@ function openGrid(list) {
   }
   const empty = el("div", "empty");
   empty.append(el("p", null, q ? "Không có nhóm khớp tìm kiếm." : "Chưa có nhóm nào còn chỗ. Hãy tạo nhóm mới cùng bạn bè."));
-  if (!q) empty.append(btn("+ Tạo nhóm mới", "btn-primary btn-sm", openCreate));
+  if (!q && !deadlinePassed()) empty.append(createButton("btn-primary btn-sm"));
   return empty;
 }
 
 // Chưa có nhóm: nhóm giữ chỗ cho mình (từ Sheet) lên đầu, rồi các nhóm còn chỗ; nhóm đủ người không hiện
 function renderNoGroup() {
-  setHead("NHÓM THỰC HÀNH", "Bạn chưa có nhóm", `Mỗi nhóm ${GROUP_MIN}–${GROUP_MAX} người. Tạo nhóm rồi thêm bạn cùng nhóm, hoặc xin vào một nhóm còn chỗ bên dưới và chờ trưởng nhóm duyệt.`,
-    [btn("+ Tạo nhóm mới", "btn-primary", openCreate)]);
+  const cls = CLASSES[myClass()];
+  const blocked = blockedReason();
+  setHead(cls ? `NHÓM THỰC HÀNH · ${cls.short.toUpperCase()}` : "NHÓM THỰC HÀNH", "Bạn chưa có nhóm",
+    `Nhóm chia theo lớp, mỗi nhóm ${GROUP_MIN}–${GROUP_MAX} bạn cùng lớp. Tạo nhóm rồi thêm bạn, hoặc xin vào một nhóm còn chỗ bên dưới và chờ trưởng nhóm duyệt.`,
+    // Không tạo được (chưa xếp lớp / đang khoá / đủ số nhóm) thì báo lý do, không cần đồng hồ hạn chót
+    blocked ? [quotaBadge(blocked[1]), createButton()] : [deadlineBadge("tạo nhóm"), createButton()]);
   const sid = mySid();
+  // Nhóm giữ chỗ cho MSSV của mình (từ Sheet) xét ở mọi lớp; danh sách nhóm còn chỗ chỉ của lớp mình
   const sorted = [...groups].sort((a, b) => a.name.localeCompare(b.name, "vi", { numeric: true }));
   const reserved = sorted.filter(g => sid && g.pending?.[sid]);
   const nodes = reserved.map(g => {
@@ -677,7 +720,7 @@ function renderNoGroup() {
     box.append(text, btn("Vào nhóm này", "btn-primary btn-sm", () => join(g)));
     return box;
   });
-  const open = sorted.filter(g => !reserved.includes(g) && groupSize(g) < GROUP_MAX);
+  const open = sorted.filter(g => groupClass(g) === myClass() && !reserved.includes(g) && groupSize(g) < GROUP_MAX);
   const asked = sorted.filter(g => g.requests?.[myKey]);
   if (asked.length) {
     const box = el("p", "gp-asked", "Đang chờ duyệt ở: ");
@@ -686,7 +729,7 @@ function renderNoGroup() {
   }
   const section = el("section", "gp-section");
   const head = el("div", "gp-section-head");
-  head.append(el("h2", null, `Nhóm còn chỗ · ${open.length}`));
+  head.append(el("h2", null, `Nhóm còn chỗ${cls ? ` của lớp ${cls.short}` : ""} · ${open.length}`));
   const grid = { node: openGrid(open) };
   if (open.length > 4) {
     const input = Object.assign(el("input", "gp-filter"), { id: "gpFilter", type: "search", placeholder: "Tìm nhóm, đề tài, thành viên", value: filter });
@@ -728,6 +771,8 @@ export function startStudentGroups(student) {
   dialog?.dlg.close();
   groups = [];
   topics = [];
+  creationOpen = true;
+  classLimit = null;
   loaded = false;
   filter = "";
   let stopped = false;
@@ -735,6 +780,19 @@ export function startStudentGroups(student) {
   const stops = [
     watchCollection("groups", list => { groups = list; loaded = true; refresh(); }, showErr),
     watchCollection("topics", list => { topics = list.map(t => ({ ...t, order: t.order ?? null })); refresh(); }, showErr),
+    // Cấu hình admin đặt (bật / tắt tạo nhóm, số nhóm tối đa của lớp mình): đổi là khoá / mở nút ngay
+    watchDocument("schedule/config", cfg => {
+      creationOpen = cfg?.groupCreation !== false;
+      const v = cfg?.groupLimits?.[myClass()];
+      classLimit = Number.isInteger(v) && v >= 1 ? v : null;
+      if (blockedReason() && dialog?.kind === "create") { dialog.dlg.close(); setErr(blockedReason()[1]); }
+      refresh();
+    }, e => console.warn(e.code || e)),
+    // Mỗi phút cập nhật thời gian còn lại trên nút; đúng hạn chót thì khoá nút (dialog tạo nhóm đang mở cũng đóng)
+    onDeadlineTick(() => {
+      if (deadlinePassed() && dialog?.kind === "create") { dialog.dlg.close(); setErr(`Đã hết hạn tạo nhóm (${deadlineLabel()}).`); }
+      if (!dialog) render();
+    }),
   ];
   return () => { stopped = true; stops.forEach(stop => stop()); dialog?.dlg.close(); me = null; $("groupCard").hidden = true; $("groupTabDot").hidden = true; };
 }

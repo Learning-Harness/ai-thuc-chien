@@ -1,3 +1,4 @@
+@import "../components/att-stats.css";
 .attendance-card { margin: 18px 0; padding: 20px; border: 1px solid var(--line); border-radius: 18px; background: var(--card); }
 .attendance-card h2 { margin: 0 0 14px; font-size: 1.15rem; }
 .attendance-card h3 { margin: 0 0 8px; }
@@ -184,3 +185,36 @@
   .attendance-table .att-act .btn + .btn { margin-left: 0; }
   .attendance-row-missing { border-style: dashed !important; }
 }
+
+/* Mở phiên: thống kê buổi đang chọn */
+.att-run-stats { display: grid; gap: 12px; margin: 12px 0 14px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 16px; background: #fff; }
+.att-run-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 8px 24px; }
+.att-run-big, .att-run-rate { display: grid; gap: 2px; }
+.att-run-big b { font-size: 2rem; line-height: 1; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.att-run-big span, .att-run-rate span { font-size: .82rem; color: var(--muted); }
+.att-run-rate { justify-items: end; }
+.att-run-rate b { font-size: 1.5rem; line-height: 1; color: #247342; font-variant-numeric: tabular-nums; }
+
+/* Báo cáo → Thống kê */
+.att-stats { display: grid; gap: 14px; }
+.att-stats-h { margin: 8px 0 0 !important; font-size: 1rem !important; }
+.att-stats-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.att-stats-classes { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+.att-class-stat { display: grid; gap: 12px; padding: 16px 18px; border: 1px solid var(--line); border-left: 4px solid var(--cls); border-radius: 14px; background: #fff; }
+.att-class-stat-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 8px 16px; }
+.att-class-stat-head > div:first-child { display: grid; gap: 2px; }
+.att-class-stat-head span { font-size: .82rem; color: var(--muted); }
+.att-class-stat-rate { display: grid; justify-items: end; gap: 2px; }
+.att-class-stat-rate b { font-size: 1.6rem; line-height: 1; font-variant-numeric: tabular-nums; }
+.att-stats-table summary { cursor: pointer; font-weight: 600; color: var(--muted); }
+.att-stats-table .table-wrap { margin-top: 10px; }
+@media (max-width: 860px) { .att-stats-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Thống kê theo ngày trong thẻ lớp */
+.att-day { display: grid; gap: 10px; padding-top: 12px; border-top: 1px dashed var(--line); }
+.att-day-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 4px 16px; }
+.att-day-when, .att-day-rate { display: grid; gap: 1px; }
+.att-day-when span, .att-day-rate span { font-size: .8rem; color: var(--muted); }
+.att-day-rate { justify-items: end; }
+.att-day-rate b { font-size: 1.25rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.att-stats-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 860px) { .att-stats-tiles { grid-template-columns: 1fr; } }
