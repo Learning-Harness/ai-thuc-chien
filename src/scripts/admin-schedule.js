@@ -12,8 +12,6 @@ const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const fold = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase().trim();
 const EMAIL_RE = /^[^@\s/]+@[^@\s/]+\.[^@\s/]+$/;
-// Kỳ 8, 9: khi số người của kỳ đó lẻ, người dư vào Modern AI
-const LEAN_MODERN_TERMS = new Set([8, 9]);
 
 let ctx;                 // { majors, registrations: () => [], setBadge, select }
 let students = [];       // students/*
@@ -228,41 +226,39 @@ function syncClassExport() {
   b.title = c ? `Danh sách lớp ${c.name} và ${c.sessions.length} trang điểm danh` : "Chọn tab một lớp để xuất danh sách lớp đó";
 }
 
-// Chia lớp tự động, đều sĩ số và đều từng kỳ: gom sinh viên theo kỳ (cao xuống thấp, chưa rõ kỳ cuối), trong mỗi kỳ xếp theo tên
-// rồi chia xen kẽ hai lớp. Kỳ 8, 9 bắt đầu từ Modern AI (kỳ lẻ người thì Modern AI hơn 1); các kỳ khác bắt đầu từ lớp đang ít
-// người hơn (bằng nhau thì Modern AI) để tổng hai lớp cân lại. Xếp lại toàn bộ, ghi đè lớp đã xếp tay.
+// Xếp lớp theo kỳ: kỳ 1–6 học Modern AI, kỳ 7–9 học Harness (classForTerm). Sinh viên chưa rõ kỳ giữ lớp đang có;
+// chưa có lớp thì vào lớp đang ít người hơn (bằng nhau thì Modern AI). Chỉ ghi những người đang sai lớp.
+const HARNESS_FROM_TERM = 7;
+const classForTerm = term => (!term ? null : term >= HARNESS_FROM_TERM ? "harness" : "modern");
+
 function planSplit() {
-  const groups = new Map();
-  [...students].sort((a, b) => (termNum(b) || -1) - (termNum(a) || -1) || byName(a, b))
-    .forEach(s => { const t = termNum(s); groups.set(t, [...(groups.get(t) || []), s]); });
   const n = { modern: 0, harness: 0 }, plan = [];
-  for (const [term, list] of groups) {
-    const first = LEAN_MODERN_TERMS.has(term) || n.modern <= n.harness ? "modern" : "harness";
-    const second = first === "modern" ? "harness" : "modern";
-    list.forEach((s, i) => { const id = i % 2 ? second : first; n[id]++; plan.push({ s, classId: id, term }); });
-  }
+  const known = students.map(s => ({ s, term: termNum(s), classId: classForTerm(termNum(s)) || (CLASSES[s.classId] ? s.classId : null) }));
+  known.forEach(p => { if (p.classId) n[p.classId]++; });
+  [...known].sort((a, b) => byName(a.s, b.s)).forEach(p => {
+    if (!p.classId) { p.classId = n.modern <= n.harness ? "modern" : "harness"; n[p.classId]++; }
+    plan.push(p);
+  });
   return plan;
 }
 
 async function splitClasses() {
   if (!students.length) return;
   const plan = planSplit();
-  const count = id => plan.filter(p => p.classId === id).length;
-  // "Kỳ 9: 3 Modern AI, 2 Harness" cho từng kỳ
-  const terms = [...new Set(plan.map(p => p.term))];
-  const byTerm = terms.map(t => {
-    const of = id => plan.filter(p => p.term === t && p.classId === id).length;
-    return `${t ? "Kỳ " + t : "Chưa rõ kỳ"}: ${of("modern")} ${CLASSES.modern.short}, ${of("harness")} ${CLASSES.harness.short}`;
-  }).join("; ");
   const changed = plan.filter(p => p.s.classId !== p.classId);
-  const manual = students.filter(s => CLASSES[s.classId]).length;
+  const count = id => plan.filter(p => p.classId === id).length;
+  const moves = id => changed.filter(p => p.classId === id).length;
+  const approved = changed.filter(p => p.s.classRequest?.status === "approved").length;
   const ok = await confirmDialog({
-    title: "Chia lớp tự động?",
-    message: `${CLASSES.modern.name}: ${count("modern")} sinh viên. ${CLASSES.harness.name}: ${count("harness")} sinh viên. `
-      + `Mỗi kỳ chia đều hai lớp, kỳ 8 và 9 nghiêng về Modern AI. ${byTerm}. ${changed.length} sinh viên sẽ đổi lớp`
-      + (manual ? `; lớp đã xếp trước đó của ${manual} sinh viên bị ghi đè.` : ".")
-      + " Sau đó vẫn chuyển từng người được bằng nút Sửa hoặc tick rồi Chuyển sang.",
-    confirmLabel: changed.length ? `Xếp lớp cho ${changed.length} sinh viên` : "Đồng ý"
+    title: "Xếp lớp theo kỳ?",
+    message: changed.length
+      ? `Kỳ 1–6 học ${CLASSES.modern.name}, kỳ 7–9 học ${CLASSES.harness.name}. ${changed.length} sinh viên đang sai lớp sẽ được chuyển: `
+        + `${moves("modern")} vào ${CLASSES.modern.short}, ${moves("harness")} vào ${CLASSES.harness.short}`
+        + (approved ? ` (trong đó ${approved} bạn đã được duyệt đổi lớp trước đó)` : "")
+        + `. Sau khi xếp: ${CLASSES.modern.short} ${count("modern")}, ${CLASSES.harness.short} ${count("harness")} sinh viên. `
+        + "Sinh viên chưa rõ kỳ giữ lớp đang có. Nhóm của các bạn này không đổi theo."
+      : `Mọi sinh viên đã đúng lớp theo kỳ (kỳ 1–6 ${CLASSES.modern.short}, kỳ 7–9 ${CLASSES.harness.short}).`,
+    confirmLabel: changed.length ? `Chuyển ${changed.length} sinh viên` : "Đóng"
   });
   if (!ok || !changed.length) return;
   $("stuSplit").disabled = true;
