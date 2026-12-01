@@ -8,7 +8,8 @@ const auth = getAuth(app);
 
 // Development dùng Auth emulator để không đăng nhập nhầm tài khoản thật; dữ liệu nằm ở backend local (npm run server:dev, cổng 8790).
 // Riêng `npm run dev:prod-api` (mode prod-api): đăng nhập Google thật và gọi backend thật qua VITE_API_URL — ghi vào dữ liệu thật.
-const useAuthEmulator = import.meta.env.DEV && import.meta.env.MODE !== "prod-api";
+// Có VITE_API_URL (vd. trong .env.local) là gọi backend thật, nên cũng đăng nhập Google thật (backend thật không nhận token emulator).
+const useAuthEmulator = import.meta.env.DEV && import.meta.env.MODE !== "prod-api" && !import.meta.env.VITE_API_URL;
 if (useAuthEmulator) {
   const emulatorHost = import.meta.env.VITE_FIREBASE_EMULATOR_HOST || window.location.hostname || "127.0.0.1";
   connectAuthEmulator(auth, `http://${emulatorHost}:9099`, { disableWarnings: true });

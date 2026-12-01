@@ -76,7 +76,7 @@ There is no test suite, linter or type checker. Verify changes with `npm run bui
   - The rules enforce one group per student, at most 6 people (`GROUP_MAX`, members plus pending), and that a member value equals the student's own `students` doc.
   - When the last member leaves, the group is deleted.
 
-**Local testing:** in dev the client signs in through the Auth emulator (9099) and talks to the dev backend on port 8790 (`npm run emulators`, `npm run seed:dev`, `npm run server:dev`, `npm run dev`).
+**Local testing:** in dev the client signs in through the Auth emulator (9099) and talks to the dev backend on port 8790 (`npm run emulators`, `npm run seed:dev`, `npm run server:dev`, `npm run dev`). With `VITE_API_URL` set in `.env.local`, `npm run dev` instead signs in with real Google and uses that backend (real data). The backend only allows the origin `http://localhost:5173`.
 
 **Security lives in `server/rules.js`, not the client.** It is a 1:1 port of `firestore.rules` (same function names; the old file stays as the reference and for rollback), so the notes below about "the rules" apply to it. Every list result is checked document by document; one unreadable document denies the whole query. Public registration writes are no longer accepted (the form is gone).
 - Anyone may create `registrations/{id}` when `id == email`, the email is lowercase and shaped like an address, and the field set is exactly `name, email, major, term, pledge, lang, createdAt` plus an optional `studentId` matching `[A-Z]{2}[0-9]{6}` (optional only so pages opened before the field existed can still submit; the form always sends it). Only admins may read, list or delete.
