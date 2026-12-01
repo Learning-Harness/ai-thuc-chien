@@ -18,7 +18,12 @@ npm run seed:dev       # synthetic data into server/data/dev.db + demo accounts 
 
 There is no test suite, linter or type checker. Verify changes with `npm run build` plus a browser check of the affected flow (desktop and ~390px mobile).
 
-**Deploying:** Vercel is connected to the GitHub repo; pushing to `main` deploys (`vercel.json`: framework vite, output `dist/`, `cleanUrls`). Live at https://aithucchien.learnharness.org. The production build needs `VITE_API_URL` (the backend URL); without it every data call fails with `unavailable`. Backend code is deployed to `anuni-server` separately (`server/README.md`).
+**Deploying:** pushing to `main` runs `.github/workflows/main.yml`.
+- CI runs `npm run test:server` and `npm run build`.
+- `anuni-server` pulls `main` every 2 minutes and deploys `server/` once that commit passed CI (`server/deploy/pull-deploy.sh`).
+- Actions waits until `/api/health` reports the new `revision`, then runs `vercel deploy --prod` (needs the `VERCEL_TOKEN` secret). Vercel Git deploys are off in `vercel.json`.
+- Live at https://aithucchien.learnharness.org. The production build needs `VITE_API_URL` (the backend URL, set in `.env.production`); without it every data call fails with `unavailable`.
+- Details are in `server/README.md`.
 
 ## Architecture
 

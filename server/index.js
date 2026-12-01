@@ -3,6 +3,7 @@
 import http from "node:http";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
 import { createRemoteJWKSet, decodeJwt, jwtVerify } from "jose";
 import { openStore } from "./store.js";
 import { ApiError, createCore, parsePath } from "./core.js";
@@ -15,6 +16,8 @@ const PROJECT_ID = process.env.PROJECT_ID || "ai-thuc-chien-fa26";
 const ORIGINS = (process.env.ALLOWED_ORIGINS || "https://aithucchien.learnharness.org").split(",").map(s => s.trim()).filter(Boolean);
 const AUTH_EMULATOR = process.env.AUTH_EMULATOR === "1"; // chỉ dùng khi dev: nhận token chưa ký của Firebase Auth emulator
 const MAX_BODY = 5 * 1024 * 1024;
+// Bản code đang chạy: hash cây thư mục server/ trong git, do deploy/pull-deploy.sh ghi; CI chờ giá trị này trước khi deploy trang
+const REVISION = (() => { try { return readFileSync(new URL("./REVISION", import.meta.url), "utf8").trim(); } catch { return "dev"; } })();
 
 const store = openStore(DB_FILE);
 const core = createCore(store);
@@ -174,7 +177,7 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://x");
   if (req.method === "OPTIONS") { res.writeHead(204); return res.end(); }
   try {
-    if (req.method === "GET" && url.pathname === "/api/health") return json(res, 200, { ok: true, docs: store.count(), connections: connections.size });
+    if (req.method === "GET" && url.pathname === "/api/health") return json(res, 200, { ok: true, revision: REVISION, docs: store.count(), connections: connections.size });
     const session = await authOf(req);
     if (req.method === "GET" && url.pathname === "/api/stream") return openStream(req, res, session);
     const handler = routes[`${req.method} ${url.pathname}`];

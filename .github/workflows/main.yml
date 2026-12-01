@@ -1,0 +1,84 @@
+# CI/CD cho nhánh main.
+# - ci: test phân quyền backend + build trang, chạy cho mọi push và pull request.
+# - Backend KHÔNG deploy từ đây: anuni-server chỉ vào được qua Tailscale, nên server tự kéo main mỗi 2 phút
+#   (server/deploy/pull-deploy.sh) và chỉ deploy commit có job "ci" thành công.
+# - wait-backend: chờ /api/health báo đúng bản server/ của commit này (thư mục server/ không đổi thì qua ngay).
+# - deploy-web: deploy Vercel production sau khi backend đã lên, để trang mới không gọi API cũ.
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.event_name == 'push' && 'deploy-main' || format('ci-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
+
+env:
+  API_URL: https://aithucchien.recafe.site
+  VERCEL_ORG_ID: team_MEoSJBeojx4kRLMjf7ghBH68
+  VERCEL_PROJECT_ID: prj_uAqTmPCTRpXBXM6U8NrksDtgfgh6
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.x" # node:sqlite cần >= 22.13
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
+      - run: npm ci
+      - run: npm ci
+        working-directory: server
+      - name: Test phân quyền backend
+        run: npm run test:server
+      - name: Build trang
+        run: npm run build
+
+  wait-backend:
+    needs: ci
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Chờ server chạy đúng bản server/ của commit này
+        run: |
+          want=$(git rev-parse HEAD:server)
+          echo "Cần revision $want"
+          for i in $(seq 1 90); do
+            got=$(curl -fsS --max-time 10 "$API_URL/api/health" | sed -n 's/.*"revision":"\([0-9a-f]*\)".*/\1/p' || true)
+            if [ "$got" = "$want" ]; then echo "Backend đã chạy $got"; exit 0; fi
+            echo "Lần $i: backend đang chạy '${got:-?}', chờ 15 giây"
+            sleep 15
+          done
+          echo "::error::Backend chưa lên bản $want sau 20 phút. Xem: journalctl --user -u ai-thuc-chien-deploy trên anuni-server"
+          exit 1
+
+  deploy-web:
+    needs: wait-backend
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.x"
+      - name: Deploy Vercel production
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          if [ -z "$VERCEL_TOKEN" ]; then echo "::error::Thiếu secret VERCEL_TOKEN"; exit 1; fi
+          # Build trên Vercel (biến môi trường như token Mapbox nằm trong project Vercel)
+          npx --yes vercel@latest deploy --prod --yes --token "$VERCEL_TOKEN"
+      - name: Kiểm tra trang đã lên
+        run: curl -fsS --max-time 20 https://aithucchien.learnharness.org/lich/ -o /dev/null

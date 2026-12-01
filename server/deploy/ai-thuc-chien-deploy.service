@@ -1,0 +1,7 @@
+[Unit]
+Description=AI Thuc Chien: tự deploy backend từ nhánh main
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/bash %h/apps/ai-thuc-chien-backend/deploy/pull-deploy.sh

@@ -62,7 +62,36 @@ Biến môi trường của server:
 | `ALLOWED_ORIGINS` | Các origin được CORS cho phép |
 | `AUTH_EMULATOR=1` | Chỉ dùng khi dev |
 
-Cập nhật code server:
+## CI/CD (nhánh `main`)
+
+`.github/workflows/main.yml`:
+
+1. **ci:** chạy với mọi push và PR: `npm run test:server` và `npm run build`.
+2. **Backend:** server tự kéo `main`, vì `anuni-server` chỉ vào được qua Tailscale.
+   - `deploy/pull-deploy.sh` chạy mỗi 2 phút (`ai-thuc-chien-deploy.timer`) và chỉ deploy khi:
+     - thư mục `server/` đổi (so hash cây git với file `REVISION`);
+     - job `ci` của commit đó thành công;
+     - không có phiên điểm danh đang xoay QR.
+   - Trước khi deploy, script sao lưu DB vào `backups/pre-deploy-*.db` (giữ 10 bản).
+   - Nếu server không lên đúng bản trong 30 giây, script quay về code cũ.
+   - `/api/health` trả `revision` là bản đang chạy.
+3. **wait-backend → deploy-web:** Actions chờ `revision` khớp `server/` của commit, rồi `vercel deploy --prod`.
+   - Cần secret `VERCEL_TOKEN` và environment `production`.
+   - `vercel.json` tắt deploy tự động từ Git để trang không lên trước backend.
+
+Cài trên server (một lần):
+
+```bash
+cd ~/apps/ai-thuc-chien-backend
+mkdir -p ~/.config/systemd/user
+cp deploy/ai-thuc-chien-deploy.service deploy/ai-thuc-chien-deploy.timer ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now ai-thuc-chien-deploy.timer
+```
+
+- Xem log: `journalctl --user -u ai-thuc-chien-deploy`.
+- Chạy thử, không ghi gì: `DRY_RUN=1 bash deploy/pull-deploy.sh`.
+
+Deploy tay (khi cần):
 
 ```bash
 cd server && tar --exclude=node_modules --exclude=data --exclude=backups -czf - . \

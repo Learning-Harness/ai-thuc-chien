@@ -1,0 +1,9 @@
+[Unit]
+Description=AI Thuc Chien: kiểm tra nhánh main mỗi 2 phút
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=2min
+
+[Install]
+WantedBy=timers.target
