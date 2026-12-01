@@ -103,7 +103,7 @@ td.hit { background: var(--orange-soft); color: var(--orange-deep); font-weight:
 .seg { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 12px; }
 .seg-btn { display: inline-flex; align-items: center; gap: 8px; font: 600 .88rem var(--f-body); padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--muted); cursor: pointer; }
 .seg-btn:hover { border-color: var(--orange); color: var(--ink); }
-.seg-btn[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+.seg-btn[aria-pressed="true"], .seg-btn[aria-checked="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
 .seg-n { font: 600 .75rem var(--f-mono); padding: 1px 7px; border-radius: 999px; background: #F1ECE6; color: var(--muted); }
 .seg-btn[aria-pressed="true"] .seg-n { background: rgba(255,255,255,.18); color: #fff; }
 .seg-btn.is-warn .seg-n { background: #FDE4E1; color: var(--err); }
@@ -168,16 +168,58 @@ tr.is-picked td { background: #FFF4EC; }
 .group-import-note { color: var(--err); font-size: .85rem; }
 .group-import-sum { font-weight: 600; }
 
-.group-card .group-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 2px; }
-.group-card .group-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
-.group-card .group-list li > div { min-width: 0; }
-.group-card .group-list p { margin: 0; }
-.group-card .group-mine { background: var(--orange-soft); border-radius: 10px; padding: 8px 12px; margin-top: 10px; }
-.group-card .group-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-.group-card form { display: grid; gap: 10px; margin-top: 12px; }
 @media (max-width: 600px) { .topic-form { grid-template-columns: 1fr; } }
 .group-search { display: block; width: 100%; box-sizing: border-box; margin: 6px 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--ink); font: inherit; }
 .group-table-search { width: min(100%, 380px); margin: 0 0 12px; }
 .group-pick-list li { padding: 4px 0; }
 .group-pick-list small { font-weight: 400; }
 @media (max-width: 650px) { .group-search { font-size: 16px; } .group-table-search { width: 100%; } }
+/* Trưởng nhóm: cột trong bảng nhóm và dòng trong hộp thoại thêm / sửa nhóm */
+.group-lead { font-weight: 600; white-space: nowrap; }
+.lead-star { color: var(--orange); }
+.group-edit-list li.is-lead > span:first-child { font-weight: 600; }
+.group-edit-list li > .lead-chip { flex: none; font-size: .74rem; }
+#groupMode { margin: 10px 0 0; }
+/* Hộp thoại sửa buổi học (tab Lớp): hai nhóm Nội dung / Thời gian, mỗi ô ghi giá trị mặc định */
+.sess-edit { width: min(640px, calc(100vw - 32px)); }
+.sess-edit form { display: grid; gap: 16px; }
+.sess-edit .modal-head { align-items: flex-start; margin-bottom: 0; }
+.sess-edit-kicker { margin: 0 0 2px; font-size: .78rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--orange-deep); }
+.sess-edit h2 { font-size: 1.25rem; }
+.sess-group { display: grid; gap: 14px; margin: 0; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: #FCFAF8; min-width: 0; }
+.sess-group legend { padding: 0 6px; font-size: .74rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.sess-fld { gap: 6px; }
+.sess-fld-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sess-changed { padding: 1px 8px; border-radius: 999px; background: var(--orange-soft); color: var(--orange-deep); font-size: .7rem; font-weight: 700; }
+.sess-fld textarea, .sess-fld input { width: 100%; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); font: 400 .95rem/1.45 var(--f-body); }
+.sess-fld textarea { resize: vertical; min-height: 4.6em; font-weight: 600; }
+.sess-fld input[type="date"], .sess-fld input[type="time"] { font-family: var(--f-mono); font-size: .9rem; }
+.sess-fld textarea:focus-visible, .sess-fld input:focus-visible { outline: 2px solid var(--orange); outline-offset: 1px; border-color: transparent; }
+.sess-default { font-size: .76rem; font-weight: 400; color: var(--muted); line-height: 1.4; }
+.sess-time { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 12px; }
+.sess-actions { justify-content: space-between; margin-top: 0; }
+.sess-edit .err { margin: 0; }
+.sess-edit .err:empty { display: none; }
+.sess-actions-right { display: flex; gap: 10px; }
+@media (max-width: 560px) { .sess-time { grid-template-columns: 1fr 1fr; } .sess-date { grid-column: 1 / -1; } .sess-actions { flex-direction: column-reverse; align-items: stretch; } .sess-actions-right { justify-content: flex-end; } }
+/* Ô đề tài gõ tự do trong hộp thoại nhóm (admin) */
+.fld textarea { width: 100%; font: inherit; font-weight: 500; line-height: 1.45; color: var(--ink); padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; resize: vertical; min-height: 4.6em; }
+.fld textarea:focus-visible { outline: 2px solid var(--orange); outline-offset: 1px; border-color: transparent; }
+.fld textarea::placeholder { color: #B2A79D; font-weight: 400; }
+.topic-hint { font-weight: 400; color: var(--muted); }
+.topic-hint.warn { color: #8A5A00 !important; }
+.topic-suggest { display: flex; flex-wrap: wrap; gap: 6px; }
+.topic-suggest:empty { display: none; }
+.topic-chip { max-width: 100%; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: var(--ink); font: 500 .78rem var(--f-body); text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topic-chip:hover, .topic-chip:focus-visible { border-color: var(--orange); background: var(--orange-soft); outline: none; }
+.topic-chip.is-used { color: var(--muted); }
+@media (max-width: 650px) { .fld textarea { font-size: 16px; } }
+/* Mục Đổi lớp */
+.cc-move { white-space: nowrap; }
+.cc-arrow { margin: 0 6px; color: var(--muted); }
+.cc-chip { font-weight: 600; }
+.cc-chip.cc-none { background: #F1ECE6; color: var(--muted); }
+.cc-mail { font-size: .8rem; }
+.cc-reason-cell { max-width: 320px; }
+.cc-time { font-size: .78rem; }
+.cc-ok { background: #E6F5EC; color: #1E6B3D; }

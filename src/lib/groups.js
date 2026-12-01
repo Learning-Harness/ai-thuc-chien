@@ -1,9 +1,12 @@
 // Nhóm thực hành: logic thuần dùng chung cho trang admin và /lich.
-// groups/{id} = { name, topicId, members: { memberKey: { name, studentId } | null }, pending: { MSSV: { name } | null } }
+// groups/{id} = { name, topicId, members: { memberKey: { name, studentId } | null }, pending: { MSSV: { name } | null }, leader }
+// leader: memberKey của trưởng nhóm (người tạo nhóm trên /lich, hoặc admin chọn). Nhóm nhập từ Sheet trước khi có trường này
+// thì leader trống: khi đó thành viên đầu tiên của nhóm (thứ tự trong Sheet) là trưởng nhóm (groupLeader, leaderOf ở server).
+// requests: { memberKey: { name, studentId } | null }: sinh viên xin vào nhóm, chờ trưởng nhóm duyệt.
 // topics/{id} = { name, order }. Quyền ghi kiểm tra ở server/rules.js.
 
 export const GROUP_MAX = 6; // khớp GROUP_MAX trong server/rules.js
-export const GROUP_MIN = 4; // dưới 4 người thì admin thấy cảnh báo
+export const GROUP_MIN = 4; // khớp GROUP_MIN trong server/rules.js: sinh viên tạo nhóm phải đủ 4 người; dưới 4 thì hiện cảnh báo
 
 // Băm email làm khoá thành viên (khớp memberKey trong server/rules.js): sinh viên xem nhóm mà không thấy email của nhau
 export async function memberKey(email) {
@@ -16,6 +19,9 @@ const filledEntries = map => Object.entries(map || {}).filter(([, v]) => v);
 export const groupMembers = g => filledEntries(g.members).map(([key, v]) => ({ key, ...v }));
 export const groupPending = g => filledEntries(g.pending).map(([studentId, v]) => ({ studentId, ...v }));
 export const groupSize = g => groupMembers(g).length + groupPending(g).length;
+export const groupRequests = g => filledEntries(g.requests).map(([key, v]) => ({ key, ...v }));
+// Trưởng nhóm: leader nếu còn trong nhóm, không thì thành viên đầu tiên; null khi nhóm chưa có thành viên nào (khớp leaderOf ở server)
+export const groupLeader = g => (g.leader && g.members?.[g.leader] ? g.leader : groupMembers(g)[0]?.key || null);
 
 // Bỏ dấu, chữ thường, gộp khoảng trắng: so tên và đề tài không phụ thuộc cách gõ
 export const normalize = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D")
@@ -108,7 +114,8 @@ export function parseGroupSheet(text) {
 
 // Nhóm ở dạng ghi lại được: bỏ các khoá null do sinh viên rời nhóm
 export const groupData = g => ({
-  name: g.name, topicId: g.topicId || null,
+  name: g.name, topicId: g.topicId || null, leader: g.leader || null,
+  requests: Object.fromEntries(filledEntries(g.requests)),
   members: Object.fromEntries(groupMembers(g).map(({ key, name, studentId }) => [key, { name, studentId }])),
   pending: Object.fromEntries(groupPending(g).map(({ studentId, name }) => [studentId, { name }])),
 });

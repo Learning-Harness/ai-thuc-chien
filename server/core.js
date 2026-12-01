@@ -1,7 +1,7 @@
 // Các thao tác dữ liệu (không phụ thuộc HTTP): đọc, truy vấn, ghi theo lô, hai transaction điểm danh.
 // Mọi thao tác đều qua rules.js; lỗi ném ra mang `code` giống mã lỗi của Firestore.
 import { COLLECTIONS } from "./store.js";
-import { makeRules } from "./rules.js";
+import { makeRules, memberKey, memberValue, normalize } from "./rules.js";
 
 export class ApiError extends Error {
   constructor(code, message = code) { super(message); this.code = code; }
@@ -140,5 +140,34 @@ export function createCore(store, { now = () => Date.now() } = {}) {
     return { ok: true, changes };
   }
 
-  return { getDoc, query, write, rotateQr, createSession };
+  // Sinh viên tìm bạn để thêm vào nhóm (theo tên, MSSV hoặc email). Sinh viên không đọc được danh sách students,
+  // nên chỉ trả những gì cần để thêm: khoá thành viên, giá trị thành viên, lớp, email đã che và nhóm hiện tại.
+  function searchStudents(auth, { q } = {}) {
+    const me = auth?.emailVerified === true && typeof auth.email === "string" ? auth.email.toLowerCase() : null;
+    if (!me || !store.get("students", me)) throw deny();
+    const raw = String(q ?? "").trim().toLowerCase().slice(0, 100);
+    const text = normalize(raw);
+    if (text.length < 2) return { results: [] };
+    const words = text.split(" "), compact = text.replace(/ /g, "");
+    const groupOf = new Map();
+    for (const [, g] of store.all("groups")) for (const [k, v] of Object.entries(g.members || {})) if (v) groupOf.set(k, g.name);
+    const hits = [];
+    for (const [email, s] of store.all("students")) {
+      if (email === me || typeof s.name !== "string" || !s.name.trim()) continue;
+      const name = normalize(s.name), sid = String(s.studentId || "").replace(/\s+/g, "").toLowerCase();
+      const bySid = !!sid && compact.length >= 3 && sid.includes(compact);
+      const byName = words.every(w => name.includes(w));
+      const byEmail = raw.length >= 3 && email.includes(raw);
+      if (!bySid && !byName && !byEmail) continue;
+      // Khớp từ đầu (MSSV, tên, email) xếp trước
+      const rank = (sid && sid.startsWith(compact)) || name.startsWith(text) || email.startsWith(raw) ? 0 : 1;
+      const key = memberKey(email);
+      const [local, domain] = email.split("@");
+      hits.push({ rank, key, member: memberValue(s), classId: s.classId || null, email: `${local.slice(0, 2)}***@${domain}`, group: groupOf.get(key) || null });
+    }
+    hits.sort((a, b) => a.rank - b.rank || Number(!!a.group) - Number(!!b.group) || a.member.name.localeCompare(b.member.name, "vi"));
+    return { results: hits.slice(0, 8).map(({ rank, ...h }) => h) };
+  }
+
+  return { getDoc, query, write, rotateQr, createSession, searchStudents };
 }

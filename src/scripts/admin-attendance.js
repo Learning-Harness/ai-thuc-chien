@@ -2,10 +2,10 @@ import mapboxgl from "mapbox-gl";
 import QRCode from "qrcode";
 import {
   attendanceExpiry, createAttendanceSession, createManualAttendance, grantAttendanceRetry, readDocument, refreshCurrentUserToken, reviewAttendanceRecord, rotateAttendanceQr, saveAttendanceDocument, signOutUser,
-  watchAttendanceCurrent, watchAttendanceSessions, watchClassAttendanceRecords, watchClassAttendanceSessions, watchClassStudents, watchEachClass
+  watchAttendanceCurrent, watchAttendanceSessions, watchDocument, watchClassAttendanceRecords, watchClassAttendanceSessions, watchClassStudents, watchEachClass
 } from "../lib/firebase.js";
 import { attendanceCode, attendanceQrPayload, bestRecordByStudent, formatAttendanceTime } from "../lib/attendance.js";
-import { CLASSES } from "./course.js";
+import { CLASSES, applySessionEdits } from "./course.js";
 
 import "mapbox-gl/dist/mapbox-gl.css";
 import "../styles/attendance.css";
@@ -70,6 +70,14 @@ export function startAttendanceAdmin(user, classIds = null) {
   err.textContent = "";
   classSelect.replaceChildren(...allowedClasses.map(id => new Option(CLASSES[id].name, id)));
   fillSessions();
+  // Phòng / tên buổi admin sửa ở tab Lớp: cập nhật danh sách buổi, giữ buổi đang chọn
+  const stopSessionEdits = watchDocument("schedule/config", cfg => {
+    if (!applySessionEdits(cfg?.sessions)) return;
+    const keep = sessionSelect.value;
+    fillSessions();
+    if ([...sessionSelect.options].some(o => o.value === keep)) sessionSelect.value = keep;
+  }, e => console.warn(e.code || e));
+  signal.addEventListener("abort", stopSessionEdits);
 
   // Buổi tự chọn: phiên đang mở của lớp; nếu không có thì buổi đang diễn ra hoặc sắp tới gần nhất
   // (giờ lịch học là giờ Việt Nam); qua hết lịch thì chọn buổi cuối

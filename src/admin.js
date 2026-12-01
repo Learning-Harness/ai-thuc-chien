@@ -7,6 +7,7 @@ import { createPageHeader } from "./components/page-header.js";
 import { downloadCsv } from "./lib/csv.js";
 import { startSchedule } from "./scripts/admin-schedule.js";
 import { startUsers } from "./scripts/admin-users.js";
+import { startClassRequests } from "./scripts/admin-class-requests.js";
 import { startGroups } from "./scripts/admin-groups.js";
 import { MAJORS } from "./lib/majors.js";
 
@@ -14,11 +15,11 @@ const $ = id => document.getElementById(id);
 const views = ["vLoading", "vLogin", "vDenied", "vList"];
 const showView = id => views.forEach(v => { $(v).hidden = v !== id; });
 
-let all = [], stopWatch = null, stopSchedule = null, stopTeachers = null, stopGroups = null, stopAttendance = null, stopAttendanceReport = null;
+let all = [], stopWatch = null, stopSchedule = null, stopTeachers = null, stopGroups = null, stopClassRequests = null, stopAttendance = null, stopAttendanceReport = null;
 let adminUser = null, attendanceLoad = 0, attendanceReportLoad = 0;
 // null = admin (mọi lớp); mảng id lớp = giảng viên, chỉ thấy Điểm danh và Báo cáo của các lớp đó (gán ở mục Lớp)
 let staffClasses = null, userGen = 0;
-const ADMIN_ONLY = ["dang-ky", "sinh-vien", "lop", "nhom", "nguoi-dung"];
+const ADMIN_ONLY = ["dang-ky", "sinh-vien", "lop", "doi-lop", "nhom", "nguoi-dung"];
 
 const toDate = ts => (ts && typeof ts.toDate === "function" ? ts.toDate() : null);
 const fmtDate = ts => { const d = toDate(ts); return d ? d.toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" }) : "—"; };
@@ -34,12 +35,14 @@ const ICONS = {
   layers: '<path d="m12 2 10 5-10 5L2 7l10-5z"/><path d="m2 17 10 5 10-5M2 12l10 5 10-5"/>',
   teacher: '<circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/><path d="m17 4 1.5 1.5L21 3"/>',
   group: '<circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M3 20v-1a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v1M15 14.5a4 4 0 0 1 6 3.5v1"/>',
-  check: '<path d="M20 6 9 17l-5-5"/><circle cx="12" cy="12" r="10"/>'
+  check: '<path d="M20 6 9 17l-5-5"/><circle cx="12" cy="12" r="10"/>',
+  swap: '<path d="M4 8h13l-3-3M20 16H7l3 3"/>'
 };
 const NAV_ITEMS = [
   { id: "dang-ky", label: "Đăng ký", panel: "pDangKy", icon: ICONS.list },
   { id: "sinh-vien", label: "Sinh viên", panel: "pSinhVien", icon: ICONS.users },
   { id: "lop", label: "Lớp", panel: "pLop", icon: ICONS.layers },
+  { id: "doi-lop", label: "Đổi lớp", panel: "pDoiLop", icon: ICONS.swap },
   { id: "nhom", label: "Nhóm", panel: "pNhom", icon: ICONS.group },
   { id: "nguoi-dung", label: "Người dùng", panel: "pNguoiDung", icon: ICONS.teacher },
   { id: "diem-danh", label: "Điểm danh", panel: "pDiemDanh", icon: ICONS.check }
@@ -137,6 +140,7 @@ function startWatch(user) {
   stopSchedule = startSchedule({ majors: MAJORS, registrations: () => all, setBadge: nav.setBadge, select: nav.select });
   stopTeachers = startUsers({ setBadge: nav.setBadge, email: user.email });
   stopGroups = startGroups({ setBadge: nav.setBadge });
+  stopClassRequests = startClassRequests({ setBadge: nav.setBadge, email: user.email });
   if (nav.current === "diem-danh") loadAttendancePanel();
   if (nav.current === "diem-danh" && attendanceTab === "report") loadAttendanceReport();
 }
@@ -176,6 +180,7 @@ onUserChange(async user => {
   if (stopSchedule) { stopSchedule(); stopSchedule = null; }
   if (stopTeachers) { stopTeachers(); stopTeachers = null; }
   if (stopGroups) { stopGroups(); stopGroups = null; }
+  if (stopClassRequests) { stopClassRequests(); stopClassRequests = null; }
   adminUser = null;
   staffClasses = null;
   attendanceLoad++;

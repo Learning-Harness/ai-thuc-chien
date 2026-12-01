@@ -38,3 +38,38 @@ export const CLASSES = {
     ]
   }
 };
+
+// Chỉ khi dev và bật VITE_DEMO_TODAY=1: dời Buổi 3 của mỗi lớp sang hôm nay, khung giờ quanh giờ hiện tại (giờ Việt Nam),
+// để thử giao diện điểm danh. Build production không có biến này nên lịch giữ nguyên.
+if (import.meta.env.DEV && import.meta.env.VITE_DEMO_TODAY === "1") {
+  const vn = new Date(Date.now() + 7 * 3600_000);
+  const hh = h => `${String(Math.max(0, Math.min(23, h))).padStart(2, "0")}:00`;
+  const hour = vn.getUTCHours();
+  for (const cls of Object.values(CLASSES)) {
+    Object.assign(cls.sessions[2], { date: vn.toISOString().slice(0, 10), from: hh(hour - 1), to: hour + 2 > 23 ? "23:59" : hh(hour + 2) });
+  }
+}
+
+// Buổi học admin sửa ở tab Lớp: schedule/config.sessions = { classId: { "0": { topic, room, date, from, to }, … } }.
+// Trường để trống (hoặc không hợp lệ) thì dùng giá trị mặc định ở trên. Các trang đọc schedule/config rồi gọi
+// applySessionEdits để cập nhật CLASSES tại chỗ.
+export const SESSION_FIELDS = ["topic", "room", "date", "from", "to"];
+const SESSION_DEFAULTS = Object.fromEntries(Object.entries(CLASSES).map(([id, c]) => [id, c.sessions.map(s => ({ topic: s.topic, room: s.room, date: s.date, from: s.from, to: s.to }))]));
+const VALID = { date: v => /^\d{4}-\d{2}-\d{2}$/.test(v), from: v => /^\d{2}:\d{2}$/.test(v), to: v => /^\d{2}:\d{2}$/.test(v) };
+export const defaultSession = (classId, index) => SESSION_DEFAULTS[classId]?.[index] || null;
+// Trả về true nếu có buổi nào đổi (để trang vẽ lại)
+export function applySessionEdits(edits) {
+  let changed = false;
+  for (const [id, cls] of Object.entries(CLASSES)) {
+    cls.sessions.forEach((s, i) => {
+      const e = edits?.[id]?.[i] || {}, d = SESSION_DEFAULTS[id][i];
+      const next = Object.fromEntries(SESSION_FIELDS.map(k => {
+        const v = String(e[k] ?? "").trim();
+        return [k, v && (!VALID[k] || VALID[k](v)) ? v : d[k]];
+      }));
+      if (next.from >= next.to) { next.from = d.from; next.to = d.to; } // giờ sai thứ tự: giữ giờ mặc định
+      if (SESSION_FIELDS.some(k => s[k] !== next[k])) { Object.assign(s, next); changed = true; }
+    });
+  }
+  return changed;
+}

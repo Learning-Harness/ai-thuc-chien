@@ -5,7 +5,7 @@ import { watchCollection, replaceDocuments, deleteDocument } from "../lib/fireba
 import { confirmDialog, wireDialog } from "../components/dialog.js";
 import { CLASSES } from "./course.js";
 import {
-  GROUP_MAX, GROUP_MIN, memberKey, groupMembers, groupPending, groupSize, normalize, cleanStudentId,
+  GROUP_MAX, GROUP_MIN, memberKey, groupMembers, groupPending, groupSize, groupLeader, normalize, cleanStudentId,
   topicLabel, sortTopics, groupData, planGroupImport
 } from "../lib/groups.js";
 
@@ -40,10 +40,16 @@ function render() {
     tr.append(el("td", "mono", String(i + 1)), el("td", "group-name", g.name));
     const topic = topicOf(g.topicId);
     tr.append(topic ? el("td", null, topicLabel(topic)) : el("td", "muted", "Chưa chọn"));
+    const lead = groupLeader(g);
+    const leadCell = el("td", lead ? "group-lead" : "muted");
+    if (lead) { leadCell.append(el("span", "lead-star", "★"), " ", g.members[lead].name); } else leadCell.textContent = "Chưa có";
+    tr.append(leadCell);
     const who = el("td", "group-members");
     groupMembers(g).forEach(m => {
       const s = byKey.get(m.key);
-      const chip = el("span", "chip chip-muted", m.name);
+      const lead = groupLeader(g) === m.key;
+      const chip = el("span", "chip chip-muted", lead ? `★ ${m.name}` : m.name);
+      if (lead) chip.title = "Trưởng nhóm";
       if (classShort(s)) chip.append(el("small", null, ` · ${classShort(s)}`));
       if (!s) chip.title = "Sinh viên này không còn trong danh sách";
       who.append(chip, " ");
@@ -72,7 +78,7 @@ function render() {
   if (!list.length) {
     const tr = document.createElement("tr");
     const td = el("td", "muted", query ? "Không có nhóm khớp tìm kiếm." : "Chưa có nhóm. Bấm “Nhập từ Sheet” hoặc “Thêm nhóm”.");
-    td.colSpan = 6;
+    td.colSpan = 7;
     tr.append(td);
     $("groupRows").replaceChildren(tr);
   }
@@ -88,19 +94,61 @@ function render() {
 }
 
 // --- Thêm / sửa nhóm ---
-function fillTopicSelect(select, value) {
-  select.replaceChildren(new Option("Chưa chọn đề tài", ""), ...sortTopics(topics).map(t => new Option(topicLabel(t), t.id)));
-  select.value = value || "";
+// Ô đề tài gõ tự do: khớp tên đề tài có sẵn (hoặc dạng "Đề tài 1: …") thì dùng lại, chưa có thì tạo mới khi lưu.
+// Admin được để nhiều nhóm chung một đề tài (dữ liệu nhập từ Sheet vẫn vậy), chỉ hiện cảnh báo.
+const cleanTopic = v => String(v || "").trim().replace(/\s+/g, " ");
+const findTopic = text => { const q = normalize(text); return q ? topics.find(t => normalize(t.name) === q || normalize(topicLabel(t)) === q) || null : null; };
+
+function renderTopicHint() {
+  const text = cleanTopic($("groupTopicInput").value);
+  const found = findTopic(text);
+  const others = found ? groups.filter(g => g.id !== editing?.id && g.topicId === found.id) : [];
+  const hint = $("groupTopicHint");
+  hint.textContent = !text ? "Để trống nếu nhóm chưa chọn đề tài."
+    : found ? `Dùng đề tài có sẵn: ${topicLabel(found)}${others.length ? ` · nhóm ${others.map(g => g.name).join(", ")} cũng đang dùng` : ""}`
+    : "Đề tài mới, sẽ được thêm vào danh sách đề tài khi lưu.";
+  hint.classList.toggle("warn", others.length > 0);
+  // Gợi ý: các đề tài khớp chữ đang gõ (đề tài chưa nhóm nào dùng đứng trước)
+  const q = normalize(text);
+  const used = id => groups.some(g => g.id !== editing?.id && g.topicId === id);
+  const shown = found ? [] : sortTopics(topics).filter(t => !q || normalize(topicLabel(t)).includes(q))
+    .sort((a, b) => Number(used(a.id)) - Number(used(b.id))).slice(0, 6);
+  $("groupTopicSuggest").replaceChildren(...shown.map(t => {
+    const b = el("button", "topic-chip", topicLabel(t));
+    b.type = "button";
+    if (used(t.id)) b.classList.add("is-used");
+    b.addEventListener("click", () => { $("groupTopicInput").value = t.name; renderTopicHint(); $("groupTopicInput").focus(); });
+    return b;
+  }));
 }
+function setTopicInput(topicId) {
+  $("groupTopicInput").value = topicOf(topicId)?.name || "";
+  renderTopicHint();
+}
+$("groupTopicInput").addEventListener("input", renderTopicHint);
+$("groupTopicInput").addEventListener("keydown", e => { if (e.key === "Enter") e.preventDefault(); });
+
+// Trưởng nhóm của bản nháp: giữ người đang chọn nếu còn trong nhóm, không thì người được thêm đầu tiên
+const fixLeader = () => { if (!draft.members[draft.leader]) draft.leader = Object.keys(draft.members)[0] || null; };
 
 function renderDraft() {
+  fixLeader();
   const items = [
     ...Object.entries(draft.members).map(([key, m]) => ({ kind: "members", id: key, text: [m.name, m.studentId, classShort(byKey.get(key))].filter(Boolean).join(" · ") })),
     ...Object.entries(draft.pending).map(([sid, p]) => ({ kind: "pending", id: sid, text: `${p.name}${sid.startsWith("_") ? "" : ` · ${sid}`} · chưa vào hệ thống` })),
-  ];
+  ].sort((a, b) => Number(b.id === draft.leader) - Number(a.id === draft.leader));
   $("groupMemberList").replaceChildren(...items.map(item => {
-    const li = el("li", item.kind === "pending" ? "muted" : null);
+    const lead = item.kind === "members" && item.id === draft.leader;
+    const li = el("li", item.kind === "pending" ? "muted" : lead ? "is-lead" : null);
     li.append(el("span", null, item.text));
+    if (lead) li.append(el("span", "chip lead-chip", "★ Trưởng nhóm"));
+    else if (item.kind === "members") {
+      const swap = el("button", "btn btn-link", "Làm trưởng nhóm");
+      swap.type = "button";
+      swap.setAttribute("aria-label", `Đặt ${item.text} làm trưởng nhóm`);
+      swap.addEventListener("click", () => { draft.leader = item.id; renderDraft(); });
+      li.append(swap);
+    }
     const b = el("button", "btn btn-link del", "Bỏ");
     b.type = "button";
     b.setAttribute("aria-label", `Bỏ ${item.text} khỏi nhóm`);
@@ -146,22 +194,54 @@ function addMember(s) {
   $("groupMemberSearch").focus();
 }
 
-function openForm(g = null) {
+// Nạp nhóm g (hoặc nhóm trống) vào bản nháp của dialog
+function loadDraft(g) {
   editing = g;
   draft = {
     members: Object.fromEntries(g ? groupMembers(g).map(({ key, name, studentId }) => [key, { name, studentId }]) : []),
     pending: Object.fromEntries(g ? groupPending(g).map(({ studentId, name }) => [studentId, { name }]) : []),
+    leader: g ? groupLeader(g) : null,
   };
   const f = $("groupForm");
-  f.reset();
-  $("groupFormErr").textContent = "";
-  $("groupFormTitle").textContent = g ? "Sửa nhóm" : "Thêm nhóm";
   f.name.value = g?.name || "";
-  fillTopicSelect($("groupTopicSelect"), g?.topicId);
+  setTopicInput(g?.topicId);
+  $("groupMemberSearch").value = "";
   renderDraft();
-  $("groupDialog").showModal();
-  f.name.focus();
 }
+
+// mode: "new" (tạo nhóm), "existing" (thêm sinh viên vào nhóm có sẵn), "edit" (nút Sửa trên một dòng)
+let formMode = "new";
+function setMode(mode, g = null) {
+  formMode = mode;
+  $("groupMode").hidden = mode === "edit";
+  $("groupMode").querySelectorAll(".seg-btn").forEach(b => b.setAttribute("aria-checked", String(b.dataset.mode === mode)));
+  $("groupPickField").hidden = mode !== "existing";
+  $("groupNameField").hidden = mode === "existing";
+  $("groupTopicField").hidden = mode === "existing";
+  $("groupFormTitle").textContent = mode === "edit" ? "Sửa nhóm" : "Thêm nhóm";
+  $("groupFormSave").textContent = mode === "existing" ? "Thêm vào nhóm" : mode === "new" ? "Tạo nhóm" : "Lưu";
+  $("groupFormErr").textContent = "";
+  if (mode === "existing") {
+    const list = sortedGroups();
+    $("groupPickSelect").replaceChildren(new Option(list.length ? "Chọn nhóm" : "Chưa có nhóm nào", ""),
+      ...list.map(x => new Option(`${x.name} · ${groupSize(x)}/${GROUP_MAX}${groupLeader(x) ? ` · trưởng nhóm ${x.members[groupLeader(x)].name}` : ""}`, x.id)));
+    $("groupPickSelect").value = g?.id || "";
+    loadDraft(g);
+  } else loadDraft(mode === "edit" ? g : null);
+}
+
+function openForm(g = null) {
+  $("groupForm").reset();
+  setMode(g ? "edit" : "new", g);
+  $("groupDialog").showModal();
+  (g ? $("groupForm").name : $("groupForm").name).focus();
+}
+
+$("groupMode").addEventListener("click", e => {
+  const b = e.target.closest(".seg-btn");
+  if (b && b.dataset.mode !== formMode) setMode(b.dataset.mode);
+});
+$("groupPickSelect").addEventListener("change", () => { loadDraft(groups.find(g => g.id === $("groupPickSelect").value) || null); $("groupFormErr").textContent = ""; });
 
 $("groupMemberSearch").addEventListener("input", renderPick);
 // Enter trong ô tìm: thêm người đầu danh sách, không gửi form
@@ -171,14 +251,24 @@ $("groupMemberSearch").addEventListener("keydown", e => {
   $("groupMemberResults").querySelector("button")?.click();
 });
 
-const groupDoc = (base, fields) => ({ name: fields.name, topicId: fields.topicId || null, members: fields.members, pending: fields.pending, createdAt: base?.createdAt || new Date() });
+// Trưởng nhóm: lấy theo fields.leader nếu có; không có thì giữ của nhóm cũ, nhóm mới thì người đầu tiên.
+// Trưởng nhóm không còn trong nhóm thì chuyển cho thành viên đầu tiên còn lại.
+const groupDoc = (base, fields) => {
+  const wanted = "leader" in fields && fields.leader !== undefined ? fields.leader : base ? base.leader : null;
+  const leader = wanted && fields.members[wanted] ? wanted : Object.keys(fields.members)[0] || null;
+  // Yêu cầu xin vào nhóm còn chờ duyệt: giữ lại, trừ người đã là thành viên
+  const requests = Object.fromEntries(Object.entries(fields.requests ?? base?.requests ?? {}).filter(([k, v]) => v && !fields.members[k]));
+  return { name: fields.name, topicId: fields.topicId || null, members: fields.members, pending: fields.pending, leader, requests, createdAt: base?.createdAt || new Date() };
+};
 
 async function submitGroup(e) {
   e.preventDefault();
   const f = $("groupForm");
   const name = f.name.value.trim().replace(/\s+/g, " ");
   const fail = msg => { $("groupFormErr").textContent = msg; };
+  if (formMode === "existing" && !editing) { $("groupPickSelect").focus(); return fail("Chọn nhóm để thêm sinh viên."); }
   if (!name) { f.name.focus(); return fail("Nhập tên nhóm."); }
+  if (Object.keys(draft.members).length + Object.keys(draft.pending).length > GROUP_MAX) return fail(`Nhóm tối đa ${GROUP_MAX} người.`);
   if (groups.some(g => g.id !== editing?.id && normalize(g.name) === normalize(name))) return fail("Đã có nhóm trùng tên.");
   $("groupFormSave").disabled = true;
   try {
@@ -186,7 +276,16 @@ async function submitGroup(e) {
     const keys = Object.keys(draft.members);
     const moved = groups.filter(g => g.id !== editing?.id && keys.some(k => g.members?.[k]))
       .map(g => { const data = groupData(g); keys.forEach(k => delete data.members[k]); return { path: `groups/${g.id}`, data: groupDoc(g, data) }; });
-    await replaceDocuments([...moved, { path: `groups/${editing?.id || newId()}`, data: groupDoc(editing, { name, topicId: f.topicId.value, members: draft.members, pending: draft.pending }) }]);
+    // Đề tài: dùng lại đề tài khớp tên, chưa có thì tạo mới trong cùng lượt ghi
+    const topicText = cleanTopic(f.topic.value);
+    const found = findTopic(topicText);
+    const newTopic = topicText && !found ? { id: newId(), name: topicText } : null;
+    const topicId = found?.id || newTopic?.id || null;
+    await replaceDocuments([
+      ...(newTopic ? [{ path: `topics/${newTopic.id}`, data: { name: newTopic.name, order: null } }] : []),
+      ...moved,
+      { path: `groups/${editing?.id || newId()}`, data: groupDoc(editing, { name, topicId, members: draft.members, pending: draft.pending, leader: draft.leader }) },
+    ]);
     $("groupDialog").close();
   } catch (err) { fail(`Không lưu được: ${err.code || err.message}`); }
   finally { $("groupFormSave").disabled = false; }

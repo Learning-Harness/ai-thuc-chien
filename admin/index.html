@@ -146,7 +146,7 @@
       <p class="err" id="groupErr" role="alert"></p>
       <div class="table-wrap">
         <table class="group-table">
-          <thead><tr><th>#</th><th>Nhóm</th><th>Đề tài</th><th>Thành viên</th><th>Sĩ số</th><th><span class="sr-only">Thao tác</span></th></tr></thead>
+          <thead><tr><th>#</th><th>Nhóm</th><th>Đề tài</th><th>Trưởng nhóm</th><th>Thành viên</th><th>Sĩ số</th><th><span class="sr-only">Thao tác</span></th></tr></thead>
           <tbody id="groupRows"></tbody>
         </table>
       </div>
@@ -161,10 +161,21 @@
             <h2 id="groupFormTitle">Thêm nhóm</h2>
             <button class="btn btn-ghost btn-sm" type="button" data-close>Đóng</button>
           </div>
+          <!-- Thêm nhóm: tạo nhóm mới, hoặc thêm sinh viên vào nhóm có sẵn; khi Sửa thì ẩn lựa chọn này -->
+          <div class="seg" id="groupMode" role="radiogroup" aria-label="Cách thêm">
+            <button class="seg-btn" type="button" role="radio" data-mode="new">Tạo nhóm mới</button>
+            <button class="seg-btn" type="button" role="radio" data-mode="existing">Thêm vào nhóm có sẵn</button>
+          </div>
           <div class="form-grid">
-            <label class="fld span-2">Tên nhóm <input name="name" autocomplete="off" maxlength="60"></label>
-            <label class="fld span-2">Đề tài <select name="topicId" id="groupTopicSelect"></select></label>
-            <div class="fld span-2"><span>Thành viên <small class="muted" id="groupMemberCount"></small></span>
+            <label class="fld span-2" id="groupPickField">Nhóm <select id="groupPickSelect"></select></label>
+            <label class="fld span-2" id="groupNameField">Tên nhóm <input name="name" autocomplete="off" maxlength="60"></label>
+            <div class="fld span-2" id="groupTopicField">
+              <label for="groupTopicInput">Đề tài</label>
+              <textarea name="topic" id="groupTopicInput" rows="3" maxlength="200" spellcheck="false" placeholder="Gõ tên đề tài, hoặc chọn một đề tài gợi ý bên dưới"></textarea>
+              <small class="topic-hint" id="groupTopicHint"></small>
+              <div class="topic-suggest" id="groupTopicSuggest"></div>
+            </div>
+            <div class="fld span-2"><span>Thành viên <small class="muted" id="groupMemberCount"></small> <small class="muted">· người đầu tiên là trưởng nhóm, bấm “Làm trưởng nhóm” để đổi</small></span>
               <ul class="group-edit-list" id="groupMemberList"></ul>
               <input class="group-search" id="groupMemberSearch" type="search" placeholder="Thêm thành viên: gõ tên, MSSV hoặc email…" aria-label="Tìm sinh viên để thêm vào nhóm" autocomplete="off">
               <ul class="group-edit-list group-pick-list" id="groupMemberResults"></ul>
@@ -212,6 +223,21 @@
           <button class="btn btn-primary" type="button" id="groupImportApply" disabled>Nhập</button>
         </div>
       </dialog>
+    </div>
+
+    <div class="panel-page" id="pDoiLop" data-title="Đổi lớp" hidden>
+      <p class="muted" id="ccSummary" data-meta></p>
+      <div class="seg" id="ccTabs" role="tablist" aria-label="Lọc yêu cầu đổi lớp">
+        <button class="seg-btn" type="button" role="tab" data-tab="pending">Chờ duyệt <span class="seg-n" id="ccPendingN">0</span></button>
+        <button class="seg-btn" type="button" role="tab" data-tab="done">Đã xử lý <span class="seg-n" id="ccDoneN">0</span></button>
+      </div>
+      <p class="err" id="ccErr" role="alert"></p>
+      <div class="table-wrap">
+        <table class="cc-table">
+          <thead><tr><th>#</th><th>Sinh viên</th><th>MSSV</th><th>Kỳ</th><th>Chuyển lớp</th><th>Lý do</th><th>Gửi lúc</th><th id="ccLastCol">Thao tác</th></tr></thead>
+          <tbody id="ccRows"></tbody>
+        </table>
+      </div>
     </div>
 
     <div class="panel-page" id="pNguoiDung" data-title="Người dùng" hidden>

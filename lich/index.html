@@ -13,16 +13,46 @@
 </head>
 <body>
 <header class="bar">
-  <div class="bar-in">
+  <div class="bar-in full">
     <a class="brand" href="/">AI Thực Chiến</a>
+    <nav class="tabs" id="mainTabs" role="tablist" aria-label="Trang của bạn" hidden>
+      <button class="tab" type="button" role="tab" id="tabBtnLich" data-tab="lich" aria-controls="tabLich">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Lịch học
+      </button>
+      <button class="tab" type="button" role="tab" id="tabBtnNhom" data-tab="nhom" aria-controls="tabNhom">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M15.5 5.2a3.5 3.5 0 0 1 0 6.6M17.5 14.8c2.2.6 3.6 2.4 4 5.2"/></svg>Nhóm<span class="tab-dot" id="groupTabDot" hidden></span>
+      </button>
+    </nav>
+    <!-- Hồ sơ góc phải: avatar, tên – MSSV, email; bấm mở menu Sửa thông tin / Đăng xuất -->
     <div class="who" id="who" hidden>
-      <span id="whoMail"></span>
-      <button class="btn btn-ghost btn-sm" type="button" id="signOutBtn">Đăng xuất</button>
+      <button class="me-btn" type="button" id="meBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="meMenu">
+        <span class="avatar" id="meAvatar" aria-hidden="true"></span>
+        <span class="me-text">
+          <span class="me-line"><b id="meName"></b><span class="me-sid" id="meSid"></span></span>
+          <span class="me-mail" id="whoMail"></span>
+        </span>
+        <svg class="me-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
+      </button>
+      <div class="me-menu" id="meMenu" role="menu" aria-label="Tài khoản" hidden>
+        <div class="me-menu-head">
+          <p class="me-menu-who"><b id="menuName"></b><span id="menuMail"></span></p>
+          <span class="profile-class" id="meClass"></span>
+        </div>
+        <button class="me-item" type="button" role="menuitem" id="infoEdit">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4z"/></svg>Sửa thông tin
+        </button>
+        <button class="me-item" type="button" role="menuitem" id="classChangeMenu" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13l-3-3M20 16H7l3 3"/></svg>Đổi lớp
+        </button>
+        <button class="me-item" type="button" role="menuitem" id="signOutBtn">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l-4-4 4-4M6 12h10"/></svg>Đăng xuất
+        </button>
+      </div>
     </div>
   </div>
 </header>
 
-<main class="wrap narrow">
+<main class="wrap full lich-main">
   <section class="card center" id="vLoading">
     <p class="muted">Đang tải…</p>
   </section>
@@ -70,63 +100,98 @@
   </section>
 
   <section id="vMain" hidden>
-    <div class="me">
-      <p class="me-who"><b id="meName"></b> <span class="mono" id="meSid"></span></p>
-      <button class="btn btn-ghost btn-sm" type="button" id="infoEdit">Sửa thông tin</button>
-    </div>
-    <h1 id="mainTitle"></h1>
-    <p class="muted lead" id="mainSub"></p>
-    <section class="attendance-student card" id="studentAttendance" hidden>
-      <div class="attendance-student-head">
-        <div><p class="eyebrow">ĐIỂM DANH TRÊN LỚP</p><h2 id="studentAttendanceTitle">Chưa có phiên điểm danh</h2><p class="muted" id="studentAttendanceInfo"></p></div>
-        <button class="btn btn-primary" id="scanAttendanceBtn" type="button" hidden>Quét QR điểm danh</button>
-      </div>
-      <form class="attendance-code-form" id="attendanceCodeForm" hidden novalidate>
-        <label for="attendanceCodeInput">Camera không dùng được? Nhập mã 4 ký tự trên màn hình lớp</label>
-        <div class="attendance-code-row">
-          <input id="attendanceCodeInput" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="4" placeholder="VD: 7F3A">
-          <button class="btn btn-ghost" type="submit" id="attendanceCodeSubmit">Gửi mã</button>
-        </div>
-      </form>
-      <p class="err" id="studentAttendanceErr" role="alert"></p>
-      <p class="attendance-result" id="studentAttendanceResult" aria-live="polite"></p>
-      <div class="attendance-camera" id="attendanceCamera" hidden>
-        <div class="camera-header">
-          <div><p class="camera-kicker">QUÉT MÃ TẠI LỚP</p><h3>Đưa QR vào khung</h3></div>
-          <button class="camera-close" id="stopAttendanceScan" type="button" aria-label="Đóng camera">×</button>
-        </div>
-        <div class="camera-stage">
-          <video id="attendanceVideo" playsinline muted></video>
-          <div class="camera-overlay" aria-hidden="true">
-            <div class="camera-frame">
-              <i class="camera-corner corner-tl"></i><i class="camera-corner corner-tr"></i>
-              <i class="camera-corner corner-bl"></i><i class="camera-corner corner-br"></i>
-              <i class="camera-laser"></i>
-            </div>
+    <!-- Tab Lịch học: lịch tuần full màn hình; bấm vào một buổi để điểm danh buổi đó -->
+    <div class="tab-panel" id="tabLich" role="tabpanel" aria-labelledby="tabBtnLich">
+      <section class="cal-card">
+        <header class="cal-toolbar">
+          <div class="cal-heading">
+            <div class="cal-title-row"><h1 id="mainTitle"></h1><button class="btn btn-ghost btn-sm" type="button" id="classChangeBtn" hidden>Xin đổi lớp</button></div>
+            <p class="cal-range"><span id="calRange"></span><span class="cal-stats" id="calStats"></span></p>
           </div>
-          <p class="camera-hint">Căn mã QR trong ô vuông, giữ điện thoại ổn định</p>
+          <div class="cal-tools">
+            <ul class="legend" id="calLegend" aria-label="Chú thích màu">
+              <li><i class="dot dot-pending"></i>Chưa điểm danh</li>
+              <li><i class="dot dot-open"></i>Đang mở</li>
+              <li><i class="dot dot-present"></i>Có mặt</li>
+              <li><i class="dot dot-excused"></i>Ngoại lệ</li>
+              <li><i class="dot dot-rejected"></i>Bị từ chối</li>
+            </ul>
+            <button class="btn btn-primary live-btn" type="button" id="liveBtn" hidden><i class="live-dot" aria-hidden="true"></i><span>Điểm danh ngay</span></button>
+          </div>
+        </header>
+        <div class="class-req" id="classReqBanner" role="status" hidden></div>
+        <p class="muted cal-none" id="mainSub"></p>
+        <div class="sched-wrap" id="schedWrap" hidden>
+          <div class="week" id="sessionList" aria-label="Lịch học trong tuần"></div>
+          <ol class="agenda" id="agendaList" aria-label="Lịch học theo ngày"></ol>
         </div>
-        <p class="camera-footnote">Đang dùng camera sau · Không chụp hoặc lưu hình ảnh</p>
-      </div>
-    </section>
-    <div class="sched-wrap" id="schedWrap" hidden>
-      <!-- Clawd, chú cua pixel của Claude Code (cùng tỉ lệ khối với model 3D trên trang chủ), ló đầu sau khung lịch -->
-      <svg class="clawd" viewBox="0 0 11 8" shape-rendering="crispEdges" aria-hidden="true">
-        <g fill="#D97757"><rect x="1" y="0" width="9" height="6"/><rect x="0" y="1.5" width="1" height="2"/><rect x="10" y="1.5" width="1" height="2"/>
-          <rect x="1" y="6" width="1" height="2"/><rect x="3" y="6" width="1" height="2"/><rect x="7" y="6" width="1" height="2"/><rect x="9" y="6" width="1" height="2"/></g>
-        <g class="clawd-eyes" fill="#17141F"><rect x="2" y="1" width="1" height="1"/><rect x="8" y="1" width="1" height="1"/></g>
-      </svg>
-      <div class="sched" id="sessionList"></div>
+      </section>
     </div>
-    <section class="card group-card" id="groupCard" hidden>
-      <p class="eyebrow">NHÓM THỰC HÀNH</p>
-      <h2 id="groupCardTitle"></h2>
-      <div id="groupBody"></div>
-      <p class="err" id="groupCardErr" role="alert"></p>
-    </section>
+
+    <!-- Tab Nhóm -->
+    <div class="tab-panel" id="tabNhom" role="tabpanel" aria-labelledby="tabBtnNhom" hidden>
+      <div id="groupCard" class="groups" hidden>
+        <div class="groups-head">
+          <div>
+            <p class="eyebrow" id="groupCardEyebrow">NHÓM THỰC HÀNH</p>
+            <h1 id="groupCardTitle"></h1>
+            <p class="muted" id="groupCardSub"></p>
+          </div>
+          <div class="groups-head-actions" id="groupHeadActions"></div>
+        </div>
+        <p class="err" id="groupCardErr" role="alert"></p>
+        <div id="groupBody"></div>
+      </div>
+    </div>
     <p class="err" id="mainErr" role="alert"></p>
   </section>
 </main>
+
+<!-- Điểm danh một buổi: mở khi bấm vào buổi đó trên lịch (hoặc khi mở trang từ mã QR) -->
+<dialog class="modal att-dialog" id="attendanceDialog" aria-labelledby="attDlgTitle">
+  <div class="modal-head">
+    <h2 id="attDlgTitle">Điểm danh</h2>
+    <button class="btn btn-ghost btn-sm" type="button" data-close>Đóng</button>
+  </div>
+  <div class="att-session" id="attDlgSession"></div>
+  <section class="checkin" id="studentAttendance" hidden>
+    <p class="checkin-state"><i class="checkin-pulse" aria-hidden="true"></i><span id="studentAttendanceTitle">Chưa có phiên điểm danh</span></p>
+    <p class="checkin-info" id="studentAttendanceInfo"></p>
+    <p class="att-note" id="attDlgNote" hidden></p>
+    <div class="att-actions">
+      <button class="btn btn-primary checkin-scan" id="scanAttendanceBtn" type="button" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M4 12h16"/></svg><span>Quét QR điểm danh</span>
+      </button>
+      <form class="checkin-code" id="attendanceCodeForm" hidden novalidate>
+        <label for="attendanceCodeInput">Không quét được? Nhập mã 4 ký tự trên màn hình lớp</label>
+        <div class="checkin-code-row">
+          <input id="attendanceCodeInput" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="4" placeholder="7F3A">
+          <button class="btn btn-ghost" type="submit" id="attendanceCodeSubmit">Gửi mã</button>
+        </div>
+      </form>
+    </div>
+    <p class="err" id="studentAttendanceErr" role="alert"></p>
+    <p class="attendance-result" id="studentAttendanceResult" aria-live="polite"></p>
+    <div class="attendance-camera" id="attendanceCamera" hidden>
+      <div class="camera-header">
+        <div><p class="camera-kicker">QUÉT MÃ TẠI LỚP</p><h3>Đưa QR vào khung</h3></div>
+        <button class="camera-close" id="stopAttendanceScan" type="button" aria-label="Đóng camera">×</button>
+      </div>
+      <div class="camera-stage">
+        <video id="attendanceVideo" playsinline muted></video>
+        <div class="camera-overlay" aria-hidden="true">
+          <div class="camera-frame">
+            <i class="camera-corner corner-tl"></i><i class="camera-corner corner-tr"></i>
+            <i class="camera-corner corner-bl"></i><i class="camera-corner corner-br"></i>
+            <i class="camera-laser"></i>
+          </div>
+        </div>
+        <p class="camera-hint">Căn mã QR trong ô vuông, giữ điện thoại ổn định</p>
+      </div>
+      <p class="camera-footnote">Đang dùng camera sau · Không chụp hoặc lưu hình ảnh</p>
+    </div>
+  </section>
+</dialog>
 
 <script type="module" src="/src/schedule.js"></script>
 </body>

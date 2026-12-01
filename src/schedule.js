@@ -3,10 +3,12 @@
 import { signInWithGoogle, signInWithDemoRole, signOutUser, onUserChange, readDocument, watchDocument, updateStudentInfo, joinClass, refreshCurrentUserToken, demoSignInAvailable } from "./lib/firebase.js";
 import { MAJORS } from "./lib/majors.js";
 import { enhanceSelects } from "./components/dropdown.js";
+import { wireDialog } from "./components/dialog.js";
 import { createClawdWalker } from "./components/clawd-walker.js";
 import { SID_RE, cleanSid, safeUrl } from "./lib/schedule.js";
-import { CLASSES } from "./scripts/course.js";
+import { CLASSES, applySessionEdits } from "./scripts/course.js";
 import { startStudentGroups } from "./scripts/student-groups.js";
+import { startClassChange } from "./scripts/student-class-change.js";
 import { isAdminEmail } from "./lib/admins.js";
 import "./styles/attendance.css";
 import { attendanceCode, bestRecordByStudent, distanceMeters, parseAttendanceQr, passedAttendance } from "./lib/attendance.js";
@@ -17,10 +19,72 @@ import {
 
 const $ = id => document.getElementById(id);
 const views = ["vLoading", "vLogin", "vMissing", "vSid", "vMain"];
-const showView = id => views.forEach(v => { $(v).hidden = v !== id; });
+const showView = id => {
+  views.forEach(v => { $(v).hidden = v !== id; });
+  $("mainTabs").hidden = id !== "vMain";
+  $("infoEdit").hidden = id !== "vMain"; // Sửa thông tin chỉ có nghĩa khi đã vào trang chính
+  if (id !== "vMain" && $("attendanceDialog").open) $("attendanceDialog").close();
+};
+
+// Menu tài khoản ở góc phải header: bấm avatar mở / đóng; Esc, bấm ra ngoài hoặc chọn mục thì đóng
+function setMenu(open) {
+  $("meMenu").hidden = !open;
+  $("meBtn").setAttribute("aria-expanded", String(open));
+  if (open) $("meMenu").querySelector(".me-item:not([hidden])")?.focus();
+}
+$("meBtn").addEventListener("click", () => setMenu($("meMenu").hidden));
+document.addEventListener("click", e => { if (!$("meMenu").hidden && !e.target.closest("#who")) setMenu(false); });
+$("who").addEventListener("keydown", e => {
+  if (e.key === "Escape" && !$("meMenu").hidden) { setMenu(false); $("meBtn").focus(); }
+  if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !$("meMenu").hidden) {
+    e.preventDefault();
+    const items = [...$("meMenu").querySelectorAll(".me-item:not([hidden])")];
+    const i = items.indexOf(document.activeElement);
+    items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
+  }
+});
+$("meMenu").addEventListener("click", e => { if (e.target.closest(".me-item")) setMenu(false); });
+// Chữ cái đầu của tên (chữ cuối trong họ tên tiếng Việt) cho ô avatar
+const initialOf = name => (String(name || "").trim().split(/\s+/).pop() || "?").charAt(0).toUpperCase();
+function setIdentity(name, sid, email) {
+  $("meName").textContent = name || email;
+  $("meSid").textContent = sid ? sid : "";
+  $("meSid").hidden = !sid;
+  $("whoMail").textContent = email;
+  $("meAvatar").textContent = initialOf(name || email);
+  $("menuName").textContent = [name || email, sid].filter(Boolean).join(" – ");
+  $("menuMail").textContent = email;
+}
+
+// Hai tab trên header: Lịch học (lịch + điểm danh) và Nhóm. Tab đang mở giữ ở #lich / #nhom.
+const TABS = ["lich", "nhom"];
+const panelOf = tab => $(tab === "nhom" ? "tabNhom" : "tabLich");
+function showTab(tab, focus = false) {
+  if (!TABS.includes(tab)) tab = "lich";
+  document.querySelectorAll("#mainTabs [role=tab]").forEach(b => {
+    const on = b.dataset.tab === tab;
+    b.setAttribute("aria-selected", String(on));
+    b.tabIndex = on ? 0 : -1;
+    if (on && focus) b.focus();
+  });
+  TABS.forEach(t => { panelOf(t).hidden = t !== tab; });
+  if (location.hash !== `#${tab}`) history.replaceState(null, "", `${location.pathname}${location.search}#${tab}`);
+}
+document.querySelectorAll("#mainTabs [role=tab]").forEach(b => {
+  b.addEventListener("click", () => { showTab(b.dataset.tab); scrollTo({ top: 0 }); });
+  // Mũi tên trái/phải chuyển tab (mẫu tablist)
+  b.addEventListener("keydown", e => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    const i = TABS.indexOf(b.dataset.tab);
+    showTab(TABS[(i + (e.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length], true);
+  });
+});
+addEventListener("hashchange", () => showTab(location.hash.slice(1)));
 
 let gen = 0;   // tăng mỗi lần đổi tài khoản, để bỏ kết quả của lần tải cũ
 let stopGroups = null; // thẻ Nhóm thực hành
+let stopClassChange = null; // xin đổi lớp
 let me = null; // { email, name, studentId, major, term, classId }
 let stopZalo = null;                // ngừng theo dõi schedule/config khi đổi tài khoản
 // Phiên đang mở: lớp mình theo dõi trực tiếp; lớp kia (sinh viên học xen kẽ, mỗi lớp một mã riêng) chỉ đọc
@@ -63,6 +127,7 @@ onUserChange(async user => {
   setZalo("");
   if (stopZalo) { stopZalo(); stopZalo = null; }
   if (stopGroups) { stopGroups(); stopGroups = null; }
+  if (stopClassChange) { stopClassChange(); stopClassChange = null; }
   stopCurrents.forEach(stop => stop());
   stopCurrents = [];
   Object.keys(currents).forEach(key => { delete currents[key]; delete otherFetchedAt[key]; });
@@ -89,7 +154,7 @@ onUserChange(async user => {
     return;
   }
   if (my !== gen) return;
-  $("whoMail").textContent = user.email;
+  setIdentity(user.displayName, "", user.email);
   showView("vLoading");
   const email = String(user.email || "").toLowerCase();
   try {
@@ -191,15 +256,20 @@ $("infoEdit").addEventListener("click", () => askInfo(true));
 
 function enterMain() {
   if (!stopGroups) stopGroups = startStudentGroups(me);
-  $("meName").textContent = me.name;
-  $("meSid").textContent = me.studentId;
+  if (!stopClassChange) stopClassChange = startClassChange(me);
+  setIdentity(me.name, me.studentId, me.email);
+  $("meClass").textContent = CLASSES[me.classId]?.short || "Chưa xếp lớp";
+  $("calLegend").hidden = !CLASSES[me.classId];
+  setMenu(false);
+  $("meClass").classList.toggle("is-none", !CLASSES[me.classId]);
+  showTab(pendingQr ? "lich" : location.hash.slice(1));
   $("mainErr").textContent = "";
   renderSessions(CLASSES[me.classId]);
   $("studentAttendance").hidden = !CLASSES[me.classId];
   showView("vMain");
   if (!CLASSES[me.classId] && pendingQr) {
     pendingQr = null;
-    history.replaceState(null, "", location.pathname);
+    history.replaceState(null, "", location.pathname + location.hash);
   }
   if (!stopCurrents.length && CLASSES[me.classId]) {
     const my = gen;
@@ -237,7 +307,11 @@ function enterMain() {
   // Link nhóm Zalo của lớp mình ở schedule/config.zalo[classId]: theo dõi trực tiếp, admin lưu là sinh viên thấy ngay
   if (!stopZalo && CLASSES[me.classId]) {
     const my = gen;
-    stopZalo = watchDocument("schedule/config", cfg => { if (my === gen) setZalo(cfg?.zalo?.[me.classId]); },
+    stopZalo = watchDocument("schedule/config", cfg => {
+      if (my !== gen) return;
+      setZalo(cfg?.zalo?.[me.classId]);
+      if (applySessionEdits(cfg?.sessions)) renderSessions(CLASSES[me.classId]); // phòng / tên buổi admin vừa sửa
+    },
       e => console.warn(e.code || e)); // không đọc được thì chỉ ẩn nút, lịch vẫn hiện
   }
 }
@@ -327,18 +401,25 @@ function renderStudentAttendance() {
   const open = lives.filter(needsAttendance);
   const many = lives.length > 1;
   $("studentAttendanceTitle").textContent = lives.length ? "Đang mở điểm danh" : "Chưa có phiên điểm danh";
+  $("studentAttendance").classList.toggle("is-live", lives.length > 0);
+  $("scanAttendanceBtn").className = `btn checkin-scan ${lives.length ? "btn-primary" : "btn-ghost"}`;
   $("studentAttendanceInfo").textContent = lives.length
     ? lives.map(live => sessionLine(live, many)).join("\n")
     : "Khi giảng viên bắt đầu phiên, nút quét QR sẽ xuất hiện ở đây.";
   // Lớp mình chưa mở phiên vẫn cho quét / nhập mã: sinh viên học xen kẽ có thể đang ở lớp kia
   const canScan = open.length > 0 || !lives.some(live => live.classId === me?.classId);
   $("scanAttendanceBtn").hidden = !canScan || cameraOpen;
-  $("scanAttendanceBtn").textContent = open.some(live => recordFor(live)) ? "Quét lại QR" : "Quét QR điểm danh";
+  $("scanAttendanceBtn").querySelector("span").textContent = open.some(live => recordFor(live)) ? "Quét lại QR" : "Quét QR điểm danh";
   $("attendanceCodeForm").hidden = !canScan || submitting;
   $("scanAttendanceBtn").disabled = !canScan;
   $("studentAttendanceResult").textContent = lives
     .map(live => { const outcome = outcomeFor(live); return outcome && (many ? `${CLASSES[live.classId]?.short || live.classId}: ${outcome}` : outcome); })
     .filter(Boolean).join("\n");
+  // Phiên của lớp mình đang mở mà chưa điểm danh: nút "Điểm danh ngay" trên thanh lịch, ô buổi đó nhấp nháy
+  const mineOpen = open.find(live => live.classId === me?.classId);
+  $("liveBtn").hidden = !mineOpen;
+  if (mineOpen) $("liveBtn").querySelector("span").textContent = `Điểm danh ngay · Buổi ${Number(mineOpen.sessionIndex) + 1}`;
+  renderAttendanceDialog();
 }
 
 // Mở trang bằng link QR: đợi biết phiên đang mở của mọi lớp rồi gửi điểm danh một lần, sau đó bỏ tham số khỏi URL
@@ -346,11 +427,13 @@ async function processPendingQr() {
   if (!pendingQr || !me || !loadedCurrents.has(me.classId)) return;
   const decoded = pendingQr;
   pendingQr = null;
-  history.replaceState(null, "", location.pathname);
-  $("studentAttendance").scrollIntoView({ block: "center" });
+  history.replaceState(null, "", location.pathname + location.hash);
+  showTab("lich");
+  openAttendance(null);
   if (!liveSessions().some(live => live.sessionId === decoded.sessionId)) await loadOtherCurrents();
   const sameSession = liveSessions().find(live => live.sessionId === decoded.sessionId);
   if (!sameSession) { $("studentAttendanceErr").textContent = "Phiên điểm danh của mã QR này đã kết thúc."; return; }
+  if (sameSession.classId === me.classId) openAttendance(Number(sameSession.sessionIndex));
   if (!needsAttendance(sameSession)) return;
   const live = matchLive(decoded);
   if (!live) {
@@ -503,46 +586,207 @@ $("scanAttendanceBtn").addEventListener("click", async () => {
 });
 $("stopAttendanceScan").addEventListener("click", stopCamera);
 
-// Có link (https) thì Clawd giơ icon Zalo bò quanh màn hình (bấm vào là mở nhóm), Clawd ló đầu sau khung lịch nhường chỗ.
-// Không có link thì không hiện gì.
+// --- Dialog điểm danh của một buổi ---
+// attIndex: buổi (trong lịch lớp mình) đang mở dialog; null = mở từ mã QR / nút chung (không gắn buổi nào).
+// Chỉ quét / nhập mã được ở buổi diễn ra hôm nay (giờ Việt Nam); buổi khác chỉ xem trạng thái.
+let attIndex = null;
+wireDialog($("attendanceDialog"));
+$("attendanceDialog").addEventListener("close", () => { if (cameraOpen) stopCamera(); attIndex = null; });
+
+function openAttendance(index) {
+  attIndex = Number.isInteger(index) ? index : null;
+  $("studentAttendanceErr").textContent = "";
+  renderStudentAttendance();
+  if (!$("attendanceDialog").open) $("attendanceDialog").showModal();
+}
+
+function renderAttendanceDialog() {
+  const cls = CLASSES[me?.classId];
+  const s = attIndex !== null ? cls?.sessions[attIndex] : null;
+  const today = todayVn();
+  const readonly = !!s && s.date !== today;
+  $("attendanceDialog").classList.toggle("is-readonly", readonly);
+  // Khung buổi học đã ghi chủ đề / giờ / phòng: không lặp lại dòng mô tả phiên của lớp mình
+  $("attendanceDialog").classList.toggle("has-session", !!s && !liveSessions().some(live => live.classId !== me?.classId));
+  $("attDlgTitle").textContent = s ? `Điểm danh · Buổi ${attIndex + 1}` : "Điểm danh";
+  $("attDlgNote").hidden = !readonly;
+  if (readonly) $("attDlgNote").textContent = s.date > today
+    ? `Buổi này diễn ra ${dowName(s.date)} ${fmtDate(s.date, true)}. Bạn điểm danh khi giảng viên mở phiên trong buổi học.`
+    : "Buổi học đã qua. Nếu kết quả chưa đúng, hãy liên hệ giảng viên.";
+  if (!s) { $("attDlgSession").replaceChildren(); return; }
+  const status = attendanceStatusForSession(attIndex);
+  const box = el("div", `att-card ev-${status.kind}`);
+  const top = el("div", "att-card-top");
+  top.append(el("span", "ev-no", `${dowName(s.date)} ${fmtDate(s.date)} · ${s.from < "12:00" ? "Sáng" : "Chiều"}`), el("span", `pill pill-${status.kind}`, status.label));
+  const meta = el("p", "att-card-meta");
+  const time = el("span", null, `${s.from} – ${s.to}`), room = el("span", null, s.room);
+  time.prepend(svgIcon(ICON_CLOCK));
+  room.prepend(svgIcon(ICON_PIN));
+  meta.append(time, room);
+  box.append(top, el("p", "att-card-title", s.topic), meta);
+  $("attDlgSession").replaceChildren(box);
+}
+
+$("liveBtn").addEventListener("click", () => {
+  const live = liveSessions().find(item => item.classId === me?.classId && needsAttendance(item));
+  openAttendance(live ? Number(live.sessionIndex) : null);
+});
+
+// Có link (https) thì Clawd giơ icon Zalo bò quanh màn hình (bấm vào là mở nhóm). Không có link thì không hiện gì.
 function setZalo(raw) {
   const url = safeUrl(raw);
-  $("schedWrap").classList.toggle("has-walker", !!url);
   if (url) walker.show(url); else walker.hide();
 }
 
-// Lịch gom theo ngày: mỗi ngày một khối, mỗi buổi một dòng (giờ, chủ đề, phòng). Chưa được xếp lớp thì báo, không đoán lớp.
+// Ngày hôm nay theo giờ Việt Nam (YYYY-MM-DD), để tô ngày hôm nay và làm mờ ngày đã qua
+const todayVn = () => new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
+const addDays = (iso, n) => { const [y, m, d] = iso.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
+// Thứ Hai của tuần chứa ngày iso
+const mondayOf = iso => { const [y, m, d] = iso.split("-").map(Number); return addDays(iso, -((new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7)); };
+const DOW_SHORT = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
+const dowIndex = iso => { const [y, m, d] = iso.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d)).getUTCDay(); };
+const HALVES = [{ id: "sang", label: "Sáng", morning: true }, { id: "chieu", label: "Chiều", morning: false }];
+const svgIcon = paths => {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.innerHTML = paths;
+  return svg;
+};
+const ICON_CLOCK = '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>';
+const ICON_PIN = '<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>';
+
+// Một buổi học trong lịch: giờ, chủ đề, phòng, trạng thái điểm danh (màu theo trạng thái)
+// Thời lượng buổi học: "08:00"–"12:00" → "4 giờ", "13:00"–"17:30" → "4 giờ 30 phút"
+function duration(from, to) {
+  const mins = (([h1, m1], [h2, m2]) => (h2 * 60 + m2) - (h1 * 60 + m1))(from.split(":").map(Number), to.split(":").map(Number));
+  const h = Math.floor(mins / 60), m = mins % 60;
+  return [h && `${h} giờ`, m && `${m} phút`].filter(Boolean).join(" ");
+}
+
+const ICON_STATE = {
+  pending: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  open: '<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M4 12h16"/>',
+  present: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  excused: '<path d="M12 3.5l7 3v5c0 4.3-3 7.6-7 9-4-1.4-7-4.7-7-9v-5z"/><path d="M9 12l2.2 2.2L15.5 10"/>',
+  rejected: '<path d="M7 7l10 10M17 7L7 17"/>',
+};
+const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
+// Dòng phụ dưới trạng thái: còn mấy ngày, bấm để quét mã, đã ghi nhận…
+function stateNote(s, status) {
+  const today = todayVn();
+  if (status.kind === "open" || status.kind === "retry") return "Bấm để quét mã hoặc nhập mã";
+  if (status.kind === "present") return "Đã ghi nhận có mặt";
+  if (status.kind === "excused") return "Ban tổ chức đã duyệt";
+  if (status.kind === "rejected") return "Liên hệ giảng viên nếu chưa đúng";
+  if (s.date === today) return "Hôm nay · chờ giảng viên mở";
+  if (s.date < today) return "Buổi học đã qua";
+  const n = daysBetween(today, s.date);
+  return n === 1 ? "Ngày mai" : `Còn ${n} ngày`;
+}
+
+// Ô một buổi học: trên là số buổi, giữa là chủ đề và khối trạng thái điểm danh, dưới là giờ / phòng / gợi ý bấm.
+// Ô thấp (hoặc danh sách trên điện thoại) thì khối trạng thái thu lại thành nhãn nhỏ cạnh số buổi.
+function eventCard(s, i, status) {
+  const today = s.date === todayVn();
+  const card = el("button", `ev ev-${status.kind}`);
+  card.type = "button";
+  card.setAttribute("aria-label", `Buổi ${i + 1}: ${s.topic}, ${s.from}–${s.to}, phòng ${s.room}, điểm danh: ${status.label}`);
+  card.addEventListener("click", () => openAttendance(i));
+  const head = el("span", "ev-head");
+  head.append(el("span", "ev-no", `Buổi ${i + 1} · ${s.from < "12:00" ? "Sáng" : "Chiều"}`), el("span", `pill pill-${status.kind}`, status.label));
+  const meta = el("span", "ev-meta");
+  const time = el("span", "ev-line");
+  time.append(svgIcon(ICON_CLOCK), el("b", null, `${s.from} – ${s.to}`), el("small", null, duration(s.from, s.to)));
+  const room = el("span", "ev-line");
+  room.append(svgIcon(ICON_PIN), el("b", null, s.room));
+  const live = status.kind === "open" || status.kind === "retry";
+  const cta = el("span", "ev-cta", live ? "Điểm danh ngay →" : today ? "Mở điểm danh →" : "Xem điểm danh →");
+  meta.append(time, room, cta);
+  const state = el("span", "ev-state");
+  const icon = el("span", "ev-state-ic");
+  icon.append(svgIcon(ICON_STATE[status.kind === "retry" ? "open" : status.kind] || ICON_STATE.pending));
+  const words = el("span", "ev-state-text");
+  words.append(el("b", null, status.label), el("small", null, stateNote(s, status)));
+  state.append(icon, words);
+  card.append(head, el("span", "ev-title", s.topic), state, meta);
+  return card;
+}
+
+// Khung giờ của buổi sáng / chiều (lấy từ lịch của lớp) để ghi ở cột bên trái
+function halfRange(list, morning) {
+  const items = list.filter(s => (s.from < "12:00") === morning);
+  if (!items.length) return morning ? "07:00 – 12:00" : "13:00 – 18:00";
+  return `${items.map(s => s.from).sort()[0]} – ${items.map(s => s.to).sort().at(-1)}`;
+}
+
+// Lịch tuần kiểu Google Calendar: 7 cột Thứ Hai → Chủ nhật, 2 hàng Sáng / Chiều; điện thoại xem dạng danh sách theo ngày.
+// Chưa được xếp lớp thì báo, không đoán lớp.
 function renderSessions(cls) {
   $("mainTitle").textContent = cls ? cls.name : "Bạn chưa được xếp lớp";
   $("schedWrap").hidden = !cls;
   $("mainSub").hidden = !!cls; // dòng phụ chỉ dùng để báo chưa xếp lớp
+  $("calRange").hidden = !cls;
+  $("calStats").hidden = !cls;
   if (!cls) {
     $("mainSub").textContent = "Ban tổ chức đang xếp lớp. Trang này sẽ hiện lịch học của bạn khi xếp xong, hãy quay lại sau hoặc liên hệ ban tổ chức.";
     $("sessionList").replaceChildren();
+    $("agendaList").replaceChildren();
     return;
   }
   const list = cls.sessions;
-  const days = [...new Set(list.map(s => s.date))];
-  $("sessionList").replaceChildren(...days.map(date => {
-    const day = el("section", "sched-day");
-    const head = el("h2", "sched-date");
-    head.append(el("span", null, dowName(date)), el("span", "sched-dm", fmtDate(date, true)));
-    day.append(head);
-    list.forEach((s, i) => {
-      if (s.date !== date) return;
-      const row = el("div", "sched-row");
-      const time = el("p", "sched-time");
-      time.append(el("b", null, s.from), el("span", null, s.to));
-      const body = el("div", "sched-body");
-      body.append(el("p", "sched-no", `Buổi ${i + 1} · ${s.from < "12:00" ? "Sáng" : "Chiều"}`), el("p", "sched-topic", s.topic), el("p", "sched-room", s.room));
-      const status = attendanceStatusForSession(i);
-      const statusLine = el("p", "sched-attendance-line");
-      statusLine.append(el("span", "sched-attendance-label", "Điểm danh"), el("span", `sched-attendance sched-attendance-${status.kind}`, status.label));
-      body.append(statusLine);
-      row.append(time, body);
-      day.append(row);
+  const today = todayVn();
+  const monday = mondayOf([...list.map(s => s.date)].sort()[0]);
+  const week = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+  $("calRange").textContent = `Tuần ${fmtDate(week[0])} – ${fmtDate(week[6], true)} · ${list.length} buổi học`;
+  const statuses = list.map((_, i) => attendanceStatusForSession(i));
+  const opened = statuses.filter(st => !["Chưa mở", "Đang tải"].includes(st.label)).length;
+  const done = statuses.filter(st => st.kind === "present" || st.kind === "excused").length;
+  $("calStats").textContent = opened ? `Đã điểm danh ${done}/${opened} buổi đã mở` : "Chưa có buổi nào mở điểm danh";
+  const sessionAt = (date, morning) => list.findIndex(s => s.date === date && (s.from < "12:00") === morning);
+  const dayClass = (base, date) => [base, date === today && "is-today", date < today && "is-past", dowIndex(date) % 6 === 0 && "is-weekend"].filter(Boolean).join(" ");
+
+  // Lưới tuần: ngày có buổi học rộng hơn, ngày trống và cuối tuần hẹp lại để chữ trong ô không bị dồn
+  const hasClass = date => list.some(s => s.date === date);
+  $("sessionList").style.gridTemplateColumns = `84px ${week.map(date => (hasClass(date) ? "minmax(0, 2.4fr)" : "minmax(0, 1fr)")).join(" ")}`;
+  const cells = [el("div", "wk-corner")];
+  week.forEach(date => {
+    const head = el("div", dayClass("wk-dh", date));
+    head.setAttribute("role", "columnheader");
+    head.setAttribute("aria-label", `${dowName(date)} ${fmtDate(date, true)}`);
+    head.append(el("span", "wk-dow", DOW_SHORT[dowIndex(date)]), el("span", "wk-dnum", String(Number(date.slice(8, 10)))));
+    cells.push(head);
+  });
+  HALVES.forEach(half => {
+    const gutter = el("div", `wk-gutter wk-${half.id}`);
+    gutter.append(el("b", null, half.label), el("span", null, halfRange(list, half.morning)));
+    cells.push(gutter);
+    week.forEach(date => {
+      const cell = el("div", dayClass(`wk-cell wk-${half.id}`, date));
+      cell.setAttribute("role", "gridcell");
+      const i = sessionAt(date, half.morning);
+      if (i >= 0) cell.append(eventCard(list[i], i, statuses[i]));
+      cells.push(cell);
     });
-    return day;
+  });
+  $("sessionList").replaceChildren(...cells);
+  if ($("attendanceDialog").open) renderAttendanceDialog();
+
+  // Danh sách theo ngày (điện thoại): đủ 7 ngày, ngày không có buổi học thu gọn
+  $("agendaList").replaceChildren(...week.map(date => {
+    const li = el("li", dayClass("ag-day", date));
+    const tile = el("div", "ag-date");
+    tile.append(el("span", "wk-dow", DOW_SHORT[dowIndex(date)]), el("span", "wk-dnum", String(Number(date.slice(8, 10)))));
+    const body = el("div", "ag-body");
+    const items = HALVES.map(half => ({ half, i: sessionAt(date, half.morning) })).filter(x => x.i >= 0);
+    if (!items.length) body.append(el("p", "ag-empty", "Không có buổi học"));
+    items.forEach(({ half, i }) => {
+      const row = el("div", "ag-row");
+      row.append(el("span", `ag-half ag-${half.id}`, half.label), eventCard(list[i], i, statuses[i]));
+      body.append(row);
+    });
+    li.append(tile, body);
+    return li;
   }));
 }
 

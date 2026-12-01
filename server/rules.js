@@ -31,6 +31,12 @@ const getField = (d, k, fallback) => d && Object.hasOwn(d, k) ? d[k] : fallback;
 // Khoá thành viên nhóm: băm email để sinh viên đọc danh sách nhóm mà không thấy email của nhau (khớp memberKey trong src/lib/groups.js)
 export const memberKey = email => createHash("sha256").update(String(email).toLowerCase()).digest("hex").slice(0, 24);
 export const GROUP_MAX = 6;
+export const GROUP_MIN = 4; // sinh viên tạo nhóm phải có đủ số người này
+// Bỏ dấu, chữ thường, gộp khoảng trắng (khớp normalize trong src/lib/groups.js): so tên nhóm, đề tài không phụ thuộc cách gõ
+export const normalize = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D")
+  .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+// Giá trị thành viên nhóm của một sinh viên (khớp đúng doc students)
+export const memberValue = s => ({ name: s.name, studentId: getField(s, "studentId", null) || null });
 const reason = v => isStr(v) && len(v) >= 5 && len(v) <= 500;
 
 export function makeRules(store) {
@@ -117,7 +123,9 @@ export function makeRules(store) {
       && Array.isArray(d.retryHistory) && d.retryHistory.length >= 1 && d.retryHistory.length <= 50;
 
     // --- Nhóm thực hành ---
-    // groups/{id} = { name, topicId, members: { memberKey: { name, studentId } | null }, pending: { MSSV: { name } | null }, createdAt, updatedAt }
+    // groups/{id} = { name, topicId, members: { memberKey: { name, studentId } | null }, pending: { MSSV: { name } | null }, leader, createdAt, updatedAt }
+    // leader: memberKey của trưởng nhóm (người tạo nhóm); trưởng nhóm rời nhóm thì chuyển cho một thành viên còn lại.
+    // requests: { memberKey: { name, studentId } | null }: sinh viên xin vào nhóm, trưởng nhóm duyệt (thành thành viên) hoặc từ chối (xoá).
     // members khoá bằng memberKey(email); pending là người có tên trong Sheet nhưng chưa có trong hệ thống.
     // Sinh viên chỉ ghi phần thay đổi của chính mình (merge), nên hai người vào nhóm cùng lúc không ghi đè nhau.
     const isObj = v => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -127,24 +135,39 @@ export function makeRules(store) {
     const topicOk = v => v === null || (isStr(v) && store.get("topics", v) !== null);
     const memberValueOk = v => v === null || (isObj(v) && hasOnly(keys(v), ["name", "studentId"]) && isStr(v.name) && len(v.name) <= 120 && (v.studentId === null || (isStr(v.studentId) && len(v.studentId) <= 20)));
     const pendingValueOk = v => v === null || (isObj(v) && hasOnly(keys(v), ["name"]) && isStr(v.name) && len(v.name) <= 120);
-    const validGroupAdmin = () => hasOnly(keys(d), ["name", "topicId", "members", "pending", "createdAt", "updatedAt"])
-      && groupName(d.name) && (d.topicId === null || isStr(d.topicId))
+    const validGroupAdmin = () => hasOnly(keys(d), ["name", "topicId", "members", "pending", "leader", "requests", "createdAt", "updatedAt"])
+      && (d.requests === undefined || (isObj(d.requests) && keys(d.requests).length <= 60 && Object.values(d.requests).every(memberValueOk)))
+      && groupName(d.name) && (d.topicId === null || isStr(d.topicId)) && (d.leader === undefined || d.leader === null || isStr(d.leader))
       && isObj(d.members) && keys(d.members).length <= 60 && Object.values(d.members).every(memberValueOk)
       && (d.pending === undefined || (isObj(d.pending) && keys(d.pending).length <= 60 && Object.values(d.pending).every(pendingValueOk)));
     const myKey = () => memberKey(myEmail());
-    const myMember = () => {
-      const s = store.get("students", myEmail());
-      return { name: s.name, studentId: getField(s, "studentId", null) || null };
+    const myMember = () => memberValue(store.get("students", myEmail()));
+    let keyIndex = null; // memberKey → doc students, tính một lần cho mỗi lượt kiểm tra
+    const studentByKey = key => {
+      keyIndex ??= new Map(store.all("students").map(([email, s]) => [memberKey(email), s]));
+      return keyIndex.get(key) ?? null;
     };
-    const inOtherGroup = () => store.all("groups").some(([gid, g]) => gid !== id && isObj(g.members) && g.members[myKey()] != null);
+    const inOtherGroup = (key = myKey()) => store.all("groups").some(([gid, g]) => gid !== id && isObj(g.members) && g.members[key] != null);
+    // Người được thêm vào nhóm: có trong danh sách, giá trị đúng doc students, chưa ở nhóm khác
+    const addable = (key, v) => { const s = studentByKey(key); return !!s && deepEqual(v, memberValue(s)) && !inOtherGroup(key); };
+    // Tên nhóm và đề tài không trùng nhóm khác (đề tài admin gán trùng từ trước vẫn giữ, chỉ chặn khi sinh viên chọn)
+    const nameFree = name => !store.all("groups").some(([gid, g]) => gid !== id && normalize(g.name) === normalize(name));
+    const topicFree = topicId => topicId === null || !store.all("groups").some(([gid, g]) => gid !== id && g.topicId === topicId);
     const changedIn = (a, b) => affectedKeys(isObj(a) ? a : {}, isObj(b) ? b : {});
+    // Trưởng nhóm: leader nếu còn trong nhóm, không thì thành viên đầu tiên (nhóm nhập từ Sheet chưa có trường leader;
+    // thứ tự khoá giữ theo lúc ghi). Khớp groupLeader trong src/lib/groups.js. Chỉ trưởng nhóm thêm bạn và duyệt yêu cầu.
+    const leaderOf = g => (isStr(g.leader) && g.members?.[g.leader] != null ? g.leader : filled(g.members)[0] ?? null);
+    const canManage = (g, key) => g.members?.[key] != null && leaderOf(g) === key;
     const stampOk = changed => !changed.includes("updatedAt") || serverTime(d.updatedAt);
 
+    // Sinh viên tạo nhóm kèm các bạn cùng nhóm: đủ GROUP_MIN–GROUP_MAX người, có chính mình, ai cũng chưa có nhóm
     const studentCreatesGroup = () => isListed()
-      && hasOnly(keys(d), ["name", "topicId", "members", "createdAt", "updatedAt"]) && hasAll(keys(d), ["name", "topicId", "members", "createdAt"])
-      && groupName(d.name) && topicOk(d.topicId)
-      && isObj(d.members) && keys(d.members).length === 1 && deepEqual(d.members[myKey()], myMember())
-      && !inOtherGroup()
+      && hasOnly(keys(d), ["name", "topicId", "members", "leader", "createdAt", "updatedAt"]) && hasAll(keys(d), ["name", "topicId", "members", "leader", "createdAt"])
+      && d.leader === myKey()
+      && groupName(d.name) && nameFree(d.name) && topicOk(d.topicId) && topicFree(d.topicId)
+      && isObj(d.members) && keys(d.members).length >= GROUP_MIN && keys(d.members).length <= GROUP_MAX
+      && deepEqual(d.members[myKey()], myMember())
+      && keys(d.members).every(k => addable(k, d.members[k]))
       && serverTime(d.createdAt) && stampOk(keys(d));
 
     const studentUpdatesGroup = () => {
@@ -152,22 +175,60 @@ export function makeRules(store) {
       const changed = affectedKeys(d, old), key = myKey();
       const amMember = old.members?.[key] != null;
       // Thành viên đổi tên nhóm / đề tài
-      if (amMember && hasOnly(changed, ["name", "topicId", "updatedAt"])) return groupName(d.name) && topicOk(d.topicId) && stampOk(changed);
-      if (!hasOnly(changed, ["members", "pending", "updatedAt"]) || !stampOk(changed)) return false;
+      if (amMember && hasOnly(changed, ["name", "topicId", "updatedAt"])) {
+        return groupName(d.name) && (!changed.includes("name") || nameFree(d.name))
+          && topicOk(d.topicId) && (!changed.includes("topicId") || topicFree(d.topicId)) && stampOk(changed);
+      }
+      if (!hasOnly(changed, ["members", "pending", "leader", "requests", "updatedAt"]) || !stampOk(changed)) return false;
+      const leaderChanged = changed.includes("leader");
+      const requestDiff = changedIn(d.requests, old.requests);
+      // Xin vào nhóm / huỷ yêu cầu: người chưa ở nhóm này chỉ đổi yêu cầu của chính mình
+      if (!amMember && hasOnly(changed, ["requests", "updatedAt"])) {
+        if (!deepEqual(requestDiff, [key])) return false;
+        if (d.requests[key] === null) return old.requests?.[key] != null;
+        return deepEqual(d.requests[key], myMember()) && !inOtherGroup()
+          && groupSize(old) < GROUP_MAX && filled(d.requests).length <= 30;
+      }
       const memberDiff = changedIn(d.members, old.members), pendingDiff = changedIn(d.pending, old.pending);
+      // Trưởng nhóm thêm bạn chưa có nhóm, duyệt yêu cầu (người xin thành thành viên, yêu cầu bị xoá) hoặc từ chối (chỉ xoá yêu cầu); không quá GROUP_MAX
+      if (amMember && (memberDiff.length > 0 || requestDiff.length > 0) && !memberDiff.includes(key)) {
+        return canManage(old, key) && !leaderChanged && pendingDiff.length === 0
+          && memberDiff.every(k => old.members?.[k] == null && addable(k, d.members[k]) && (old.requests?.[k] == null || d.requests?.[k] === null))
+          && requestDiff.every(k => d.requests[k] === null)
+          && groupSize(d) <= GROUP_MAX;
+      }
       if (!hasOnly(memberDiff, [key])) return false;
-      // Rời nhóm
-      if (amMember) return d.members[key] === null && pendingDiff.length === 0;
-      // Vào nhóm: có tên chờ trong nhóm (theo MSSV) thì thay chỗ đó, không thì nhóm còn chỗ
+      // Rời nhóm; trưởng nhóm rời thì chuyển cho một thành viên còn lại (hoặc bỏ trống)
+      if (amMember) {
+        return d.members[key] === null && pendingDiff.length === 0 && requestDiff.length === 0
+          && (!leaderChanged || (old.leader === key && (d.leader === null || (isStr(d.leader) && d.leader !== key && d.members?.[d.leader] != null))));
+      }
+      if (leaderChanged || requestDiff.length > 0) return false;
+      // Vào thẳng nhóm chỉ khi nhóm giữ chỗ cho MSSV của mình (nhập từ Sheet); còn lại phải xin và chờ duyệt
       const sid = String(myMember().studentId || "").replace(/\s+/g, "").toUpperCase(); // khoá pending là MSSV đã chuẩn hoá (cleanStudentId)
       const reserved = !!sid && old.pending?.[sid] != null;
       if (!deepEqual(d.members[key], myMember()) || inOtherGroup()) return false;
-      if (reserved) return deepEqual(pendingDiff, [sid]) && d.pending[sid] === null;
-      return pendingDiff.length === 0 && groupSize(d) <= GROUP_MAX;
+      return reserved && deepEqual(pendingDiff, [sid]) && d.pending[sid] === null;
     };
+
+    const topicName = v => isStr(v) && len(v.trim()) > 0 && len(v) <= 200;
+    const validTopicAdmin = () => hasOnly(keys(d), ["name", "order", "updatedAt"]) && topicName(d.name)
+      && (d.order === null || (Number.isInteger(d.order) && d.order >= 0 && d.order <= 999));
+    const studentCreatesTopic = () => isListed()
+      && hasOnly(keys(d), ["name", "order", "updatedAt"]) && hasAll(keys(d), ["name", "order"])
+      && d.order === null && topicName(d.name) && stampOk(keys(d))
+      && !store.all("topics").some(([, t]) => normalize(t.name) === normalize(d.name));
 
     const STUDENT_RECORD_FIELDS =["sessionId", "classId", "studentEmail", "studentName", "status", "gpsResult", "accuracyMeters", "token", "submittedAt", "attemptCount"];
     const JOIN_FIELDS = ["name", "email", "studentId", "major", "term", "classId", "selfJoined", "infoConfirmedAt", "createdAt"];
+    // Xin đổi lớp: students/{email}.classRequest = { to, reason, status: "pending", createdAt } (sinh viên gửi hoặc huỷ = null);
+    // admin duyệt thì đổi classId và ghi status "approved" / "rejected" kèm reviewedBy, reviewedAt
+    const CLASS_IDS = ["modern", "harness"];
+    const classRequestOk = v => v === null || (v !== null && typeof v === "object" && !Array.isArray(v)
+      && hasOnly(keys(v), ["to", "reason", "status", "createdAt"]) && hasAll(keys(v), ["to", "reason", "status", "createdAt"])
+      && CLASS_IDS.includes(v.to) && v.to !== getField(old, "classId", null)
+      && isStr(v.reason) && len(v.reason.trim()) >= 3 && len(v.reason) <= 500
+      && v.status === "pending" && serverTime(v.createdAt));
 
     const rules = {
       // Form đăng ký công khai đã gỡ khỏi trang; chỉ admin đọc/xoá dữ liệu cũ
@@ -193,12 +254,14 @@ export function makeRules(store) {
           && serverTime(d.createdAt)),
         // Sinh viên tự sửa thông tin của mình; chỉ kiểm tra trường thực sự đổi
         update: () => isAdmin() || (signedIn() && myEmail() === id
-          && hasOnly(affectedKeys(d, old), ["name", "studentId", "major", "term", "infoConfirmedAt"])
-          && changedOk(d, affectedKeys(d, old))),
+          && hasOnly(affectedKeys(d, old), ["name", "studentId", "major", "term", "infoConfirmedAt", "classRequest"])
+          && changedOk(d, affectedKeys(d, old))
+          && (!affectedKeys(d, old).includes("classRequest") || classRequestOk(d.classRequest))),
       },
 
       schedule: {
-        get: () => isAdmin() || (id === "config" && isListed()) || (id === "classes" && isListed() && scheduleStatus() === "published"),
+        // config: Zalo, phòng / tên buổi học đã sửa (sinh viên trong danh sách và giảng viên đọc được)
+        get: () => isAdmin() || (id === "config" && (isListed() || isTeacher())) || (id === "classes" && isListed() && scheduleStatus() === "published"),
         list() { return this.get(); },
         create: () => isAdmin(),
         update: () => isAdmin(),
@@ -217,13 +280,12 @@ export function makeRules(store) {
         update() { return this.create(); },
       },
 
-      // Danh sách đề tài cố định, admin quản lý
+      // Đề tài: admin quản lý; sinh viên tạo được đề tài mới (không số, không trùng tên) khi lập nhóm, không sửa được đề tài có sẵn
       topics: {
         get: () => isAdmin() || isListed(),
         list() { return this.get(); },
-        create: () => isAdmin() && hasOnly(keys(d), ["name", "order", "updatedAt"]) && isStr(d.name) && len(d.name.trim()) > 0 && len(d.name) <= 200
-          && (d.order === null || (Number.isInteger(d.order) && d.order >= 0 && d.order <= 999)),
-        update() { return this.create(); },
+        create: () => (isAdmin() && validTopicAdmin()) || studentCreatesTopic(),
+        update: () => isAdmin() && validTopicAdmin(),
         delete: () => isAdmin(),
       },
 

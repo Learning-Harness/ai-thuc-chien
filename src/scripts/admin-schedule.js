@@ -6,7 +6,7 @@ import { watchCollection, watchDocument, writeDocuments } from "../lib/firebase.
 import { SID_RE, cleanSid, safeUrl } from "../lib/schedule.js";
 import { confirmDialog, wireDialog } from "../components/dialog.js";
 import { downloadXlsx } from "../lib/xlsx.js";
-import { CLASSES } from "./course.js";
+import { CLASSES, applySessionEdits, defaultSession } from "./course.js";
 
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -20,6 +20,7 @@ let students = [];       // students/*
 const picked = new Set(); // email các sinh viên đang được tick
 let avail = new Set();   // email có availability (cách chia cũ), để xoá kèm
 let zalo = {};           // schedule/config.zalo: id lớp → link nhóm Zalo
+let sessionEdits = {};   // schedule/config.sessions: phòng / tên buổi đã sửa ({ classId: { index: { room, topic } } })
 let classTab = "";       // tab lọc theo lớp trên mục Sinh viên: "" = tất cả, id lớp, hoặc "none" = chưa xếp
 let importPlan = null;
 
@@ -47,7 +48,11 @@ export function startSchedule(context) {
   const stops = [
     watchCollection("students", rows => { students = rows.sort(byName); renderStudents(); renderClassPanel(); }, showErr),
     watchCollection("availability", rows => { avail = new Set(rows.map(r => r.id)); }, showErr),
-    watchDocument("schedule/config", c => { zalo = c?.zalo || {}; syncZalo(); }, showErr)
+    watchDocument("schedule/config", c => {
+      zalo = c?.zalo || {};
+      sessionEdits = c?.sessions || {};
+      if (applySessionEdits(sessionEdits)) renderClassPanel(); else syncZalo();
+    }, showErr)
   ];
   return () => stops.forEach(stop => stop());
 }
@@ -529,13 +534,20 @@ function renderClassPanel() {
     zaloHint(zRow);
     const table = el("table", "sess-table");
     const thead = el("thead"), tr = el("tr");
-    ["Buổi", "Ngày", "Giờ", "Chủ đề", "Địa điểm"].forEach(h => tr.append(el("th", null, h)));
+    ["Buổi", "Ngày", "Giờ", "Chủ đề", "Địa điểm", ""].forEach(h => tr.append(el("th", null, h)));
     thead.append(tr);
     const body = el("tbody");
     c.sessions.forEach((x, i) => {
       const row = el("tr");
       [[String(i + 1), "mono"], [`${dayCol(x.date)}/${x.date.slice(0, 4)}`, "mono"], [`${x.from} – ${x.to}`, "mono"], [x.topic], [x.room]]
         .forEach(([v, cls]) => row.append(el("td", cls || "", v)));
+      const act = el("td", "cell-act");
+      const edit = el("button", "btn btn-link", "Sửa");
+      edit.type = "button";
+      edit.setAttribute("aria-label", `Sửa buổi ${i + 1} của ${c.name}`);
+      edit.addEventListener("click", () => editSession(id, i));
+      act.append(edit);
+      row.append(act);
       body.append(row);
     });
     table.append(thead, body);
@@ -544,6 +556,91 @@ function renderClassPanel() {
     card.append(head, zRow, wrap);
     return card;
   }));
+}
+
+// Sửa một buổi học: tên buổi, phòng, ngày, giờ bắt đầu / kết thúc. Lưu vào schedule/config.sessions[lớp][buổi];
+// trường nào bằng giá trị mặc định trong course.js thì lưu rỗng, để sau này đổi mặc định vẫn có tác dụng.
+function editSession(classId, index) {
+  const c = CLASSES[classId], s = c.sessions[index], d = defaultSession(classId, index);
+  const dlg = el("dialog", "modal sess-edit");
+  const form = el("form");
+  form.noValidate = true;
+  const head = el("div", "modal-head");
+  const title = el("div");
+  title.append(el("p", "sess-edit-kicker", `${c.name} · Buổi ${index + 1}`), el("h2", null, "Sửa buổi học"));
+  const close = el("button", "btn btn-ghost btn-sm", "Đóng");
+  close.type = "button";
+  close.dataset.close = "";
+  head.append(title, close);
+
+  // Một ô nhập: nhãn, ô, dòng "Mặc định: …" và dấu "Đã sửa" khi khác mặc định
+  const inputs = {};
+  const field = (key, label, input, defText) => {
+    const wrap = el("label", `fld sess-fld sess-${key}`);
+    const top = el("span", "sess-fld-top");
+    const mark = el("span", "sess-changed", "Đã sửa");
+    top.append(label, mark);
+    input.name = key;
+    input.value = s[key];
+    const hint = el("small", "sess-default", `Mặc định: ${defText}`);
+    const sync = () => { mark.hidden = input.value.trim() === d[key]; };
+    input.addEventListener("input", sync);
+    sync();
+    inputs[key] = { input, sync };
+    wrap.append(top, input, hint);
+    return wrap;
+  };
+  const topic = Object.assign(el("textarea"), { rows: 3, maxLength: 200 });
+  const room = Object.assign(el("input"), { maxLength: 80, autocomplete: "off" });
+  const date = Object.assign(el("input"), { type: "date" });
+  const from = Object.assign(el("input"), { type: "time", step: 300 });
+  const to = Object.assign(el("input"), { type: "time", step: 300 });
+
+  const content = el("fieldset", "sess-group");
+  content.append(el("legend", null, "Nội dung"), field("topic", "Tên buổi học", topic, d.topic), field("room", "Phòng", room, d.room));
+  const time = el("fieldset", "sess-group");
+  const row = el("div", "sess-time");
+  row.append(field("date", "Ngày", date, `${dayCol(d.date)}/${d.date.slice(0, 4)}`), field("from", "Bắt đầu", from, d.from), field("to", "Kết thúc", to, d.to));
+  time.append(el("legend", null, "Thời gian"), row);
+
+  const err = el("p", "err");
+  err.setAttribute("role", "alert");
+  const actions = el("div", "modal-actions sess-actions");
+  const reset = el("button", "btn btn-ghost", "Khôi phục mặc định");
+  reset.type = "button";
+  reset.addEventListener("click", () => { Object.entries(inputs).forEach(([k, { input, sync }]) => { input.value = d[k]; sync(); }); err.textContent = ""; });
+  const cancel = el("button", "btn btn-ghost", "Huỷ");
+  cancel.type = "button";
+  cancel.dataset.close = "";
+  const save = el("button", "btn btn-primary", "Lưu thay đổi");
+  save.type = "submit";
+  const right = el("div", "sess-actions-right");
+  right.append(cancel, save);
+  actions.append(reset, right);
+  form.append(head, content, time, err, actions);
+
+  form.addEventListener("submit", async e => {
+    e.preventDefault();
+    const v = Object.fromEntries(Object.entries(inputs).map(([k, { input }]) => [k, input.value.trim().replace(/\s+/g, " ")]));
+    if (!v.topic) { topic.focus(); err.textContent = "Nhập tên buổi học."; return; }
+    if (!v.room) { room.focus(); err.textContent = "Nhập phòng."; return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v.date)) { date.focus(); err.textContent = "Chọn ngày học."; return; }
+    if (!/^\d{2}:\d{2}$/.test(v.from) || !/^\d{2}:\d{2}$/.test(v.to)) { from.focus(); err.textContent = "Nhập giờ bắt đầu và kết thúc."; return; }
+    if (v.from >= v.to) { to.focus(); err.textContent = "Giờ kết thúc phải sau giờ bắt đầu."; return; }
+    const data = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, x === d[k] ? "" : x]));
+    save.disabled = true;
+    try {
+      // merge: chỉ đổi buổi này, giữ Zalo và các buổi khác của schedule/config
+      await writeDocuments([{ path: "schedule/config", data: { sessions: { [classId]: { [index]: data } } } }]);
+      dlg.close();
+    } catch (error) { err.textContent = `Không lưu được: ${error.code || error.message}`; save.disabled = false; }
+  });
+  dlg.append(form);
+  wireDialog(dlg);
+  dlg.addEventListener("close", () => dlg.remove());
+  document.body.append(dlg);
+  dlg.showModal();
+  topic.focus();
 }
 
 // Trạng thái ô link Zalo: chưa lưu / đã lưu / sai định dạng

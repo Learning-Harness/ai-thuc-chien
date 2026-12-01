@@ -180,3 +180,15 @@ export const replaceDocuments = ops => call("/api/write", { ops: ops.map(({ path
 export const mergeGroup = (id, data) => writeOne(`groups/${id}`, "merge", { ...data, updatedAt: serverTimestamp() });
 export const createGroup = (id, data) => writeOne(`groups/${id}`, "set", { ...data, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
 export const deleteDocument = path => writeOne(path, "delete");
+// Xin đổi lớp: value = { to, reason } để gửi (status "pending"), null để huỷ. Ghi đè cả trường (update), server/rules.js kiểm tra.
+export const setClassRequest = (email, value) => writeOne(`students/${email}`, "update", { classRequest: value ? { ...value, status: "pending", createdAt: serverTimestamp() } : null });
+// Admin duyệt / từ chối: approved thì đổi classId sang lớp xin chuyển
+export const reviewClassRequest = (email, request, approved, reviewer) => writeOne(`students/${email}`, "update", {
+  ...(approved ? { classId: request.to } : {}),
+  classRequest: { ...request, status: approved ? "approved" : "rejected", reviewedBy: reviewer, reviewedAt: serverTimestamp() },
+  updatedAt: serverTimestamp(),
+});
+// Sinh viên tạo đề tài mới khi lập nhóm (không số thứ tự; server chặn trùng tên)
+export const createTopic = (id, name) => writeOne(`topics/${id}`, "set", { name, order: null, updatedAt: serverTimestamp() });
+// Tìm bạn để thêm vào nhóm: [{ key, member: { name, studentId }, classId, email (đã che), group (tên nhóm đang ở | null) }]
+export const searchStudents = async q => (await call("/api/search-students", { q })).results;
