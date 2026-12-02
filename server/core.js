@@ -86,6 +86,40 @@ export function createCore(store, { now = () => Date.now() } = {}) {
     return rows.map(([id, doc]) => ({ id, data: doc }));
   }
 
+  // Nhóm lưu bản sao { name, studentId } của từng thành viên / người xin vào (rules so khớp đúng doc students).
+  // Khi sinh viên hoặc admin sửa họ tên, MSSV thì cập nhật luôn các bản sao đó trong cùng lần ghi; nếu không,
+  // nhóm vẫn hiện tên cũ và trưởng nhóm không duyệt được yêu cầu đã gửi trước khi sửa.
+  // Đây là ghi phụ của hệ thống, không qua rules (người sửa thông tin thường không có quyền ghi nhóm).
+  function syncGroupMembers(staged) {
+    const fresh = new Map(); // memberKey → giá trị thành viên mới
+    for (const [key, next] of staged) {
+      const [col, id] = key.split(/\/(.*)/s);
+      if (col !== "students" || !next) continue;
+      const old = store.get(col, id);
+      if (!old || typeof next.name !== "string") continue;
+      const value = memberValue(next);
+      if (!sameValue(memberValue(old), value)) fresh.set(memberKey(id), value);
+    }
+    if (!fresh.size) return;
+    for (const [gid, stored] of store.all("groups")) {
+      const key = `groups/${gid}`;
+      const g = staged.has(key) ? staged.get(key) : stored;
+      if (!g) continue;
+      let next = null;
+      for (const field of ["members", "requests"]) {
+        if (!isPlainObject(g[field])) continue;
+        for (const [k, value] of fresh) {
+          const cur = (next ?? g)[field][k];
+          if (cur == null || sameValue(cur, value)) continue;
+          next ??= { ...g };
+          if (next[field] === g[field]) next[field] = { ...g[field] };
+          next[field][k] = value;
+        }
+      }
+      if (next) staged.set(key, next);
+    }
+  }
+
   // ops: [{ path, kind: "set" | "merge" | "update" | "delete", data }]. Kiểm tra quyền từng thao tác, rồi ghi tất cả cùng lúc.
   function write(auth, ops) {
     if (!Array.isArray(ops) || !ops.length || ops.length > MAX_OPS) throw invalid(`ops must contain 1-${MAX_OPS} operations`);
@@ -111,6 +145,7 @@ export function createCore(store, { now = () => Date.now() } = {}) {
       if (!evaluate(action, col, { auth, id, old, data: next, time })) throw deny();
       staged.set(key, next);
     }
+    syncGroupMembers(staged);
     const changes = [...staged].map(([key, data]) => { const [col, id] = key.split(/\/(.*)/s); return { col, id, data }; });
     store.commit(changes);
     return changes;

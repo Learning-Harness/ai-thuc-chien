@@ -476,6 +476,8 @@ export function startAttendanceAdmin(user, classIds = null) {
     const query = fold($("attendanceSearch").value.trim());
     const studentByEmail = new Map(classStudents.map(student => [String(student.email || student.id).toLowerCase(), student]));
     const sidOf = email => studentByEmail.get(String(email || "").toLowerCase())?.studentId || "";
+    // Tên lấy theo danh sách lớp hiện tại (sinh viên có thể đã sửa tên sau khi điểm danh), không còn thì dùng tên trong bản ghi
+    const nameOf = record => studentByEmail.get(String(record.studentEmail || "").toLowerCase())?.name || record.studentName;
     const matches = (name, email) => !query || fold(`${name} ${email} ${sidOf(email)}`).includes(query);
     const allShown = [...bestRecordByStudent(records).values()];
     const recorded = new Set(allShown.map(record => String(record.studentEmail || "").toLowerCase()));
@@ -484,9 +486,9 @@ export function startAttendanceAdmin(user, classIds = null) {
     // Đã điểm danh ở trên (Có mặt → Ngoại lệ → Bị từ chối, cùng nhóm thì theo tên), chưa điểm danh ở dưới
     const order = record => record.retryAllowed ? 2 : record.status === "present" ? 0 : record.status === "excused" ? 1 : 2;
     const byName = (a, b) => String(a || "").localeCompare(String(b || ""), "vi");
-    const shown = allShown.filter(record => matches(record.studentName, record.studentEmail))
-      .sort((a, b) => order(a) - order(b) || byName(a.studentName, b.studentName));
-    tbody.replaceChildren(...shown.map(record => recordRow(null, record, { name: record.studentName, email: record.studentEmail, studentId: sidOf(record.studentEmail) })));
+    const shown = allShown.filter(record => matches(nameOf(record), record.studentEmail))
+      .sort((a, b) => order(a) - order(b) || byName(nameOf(a), nameOf(b)));
+    tbody.replaceChildren(...shown.map(record => recordRow(null, record, { name: nameOf(record), email: record.studentEmail, studentId: sidOf(record.studentEmail) })));
     const missing = allMissing
       .filter(student => matches(student.name, student.email || student.id))
       .sort((a, b) => byName(a.name, b.name));

@@ -499,3 +499,24 @@ test("nhóm theo lớp: tạo / thêm / xin vào chỉ trong lớp mình; giới
   core.write(owner, [{ path: "groups/g9", kind: "set", data: { name: "Nhóm 9", topicId: null, classId: "modern", members: {}, createdAt: SERVER, updatedAt: SERVER } }]);
 });
 
+
+test("sửa họ tên / MSSV thì bản sao trong nhóm (thành viên, yêu cầu) cập nhật theo", () => {
+  const { core, store } = groupSetup();
+  const binhKey = memberKey(crossStudent.email);
+  store.commit([
+    { col: "students", id: crossStudent.email, data: { ...store.get("students", crossStudent.email), classId: "modern" } },
+    { col: "groups", id: "g1", data: { name: "Nhóm A", topicId: "t1", classId: "modern", members: membersWith(3, 4), leader: memberKey(student.email), requests: { [binhKey]: BINH } } },
+  ]);
+  // Bình sửa tên sau khi đã xin vào nhóm; Linh (thành viên) đổi MSSV
+  core.write(crossStudent, [{ path: `students/${crossStudent.email}`, kind: "update", data: { name: "Bình Trần", infoConfirmedAt: SERVER } }]);
+  core.write(student, [{ path: `students/${student.email}`, kind: "update", data: { studentId: "SE199999", infoConfirmedAt: SERVER } }]);
+  const g = store.get("groups", "g1");
+  assert.deepEqual(g.requests[binhKey], memberOf("Bình Trần", "SE100002"));
+  assert.deepEqual(g.members[memberKey(student.email)], memberOf("Linh", "SE199999"));
+  assert.deepEqual(g.members[sv(3)[0]], sv(3)[1]);
+  // trưởng nhóm vẫn duyệt được yêu cầu (giá trị mới khớp doc students)
+  core.write(student, [{ path: "groups/g1", kind: "merge", data: { members: { [binhKey]: memberOf("Bình Trần", "SE100002") }, requests: { [binhKey]: null }, updatedAt: SERVER } }]);
+  // admin sửa tên cũng đồng bộ
+  core.write(owner, [{ path: "students/sv3@example.test", kind: "merge", data: { name: "Sinh viên Ba" } }]);
+  assert.equal(store.get("groups", "g1").members[sv(3)[0]].name, "Sinh viên Ba");
+});
