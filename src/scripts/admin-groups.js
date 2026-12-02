@@ -1,7 +1,7 @@
 // Mục Nhóm (chỉ admin): danh sách nhóm thực hành, đề tài cố định, nhập nhóm từ Google Sheet.
 // Dữ liệu và quyền: xem src/lib/groups.js và server/rules.js (groups, topics).
 // Admin ghi đè cả document nhóm (replaceDocuments) để bỏ được thành viên; sinh viên chỉ gộp phần của mình.
-import { watchCollection, watchDocument, writeDocuments, replaceDocuments, deleteDocument } from "../lib/firebase.js";
+import { watchCollection, watchDocument, writeDocuments, replaceDocuments, deleteDocument, reviewClassRequest } from "../lib/firebase.js";
 import { confirmDialog, wireDialog } from "../components/dialog.js";
 import { CLASSES } from "./course.js";
 import { timeWindowFields } from "../components/time-window.js";
@@ -57,22 +57,19 @@ function render() {
     const leadCell = el("td", lead ? "group-lead" : "muted");
     if (lead) { leadCell.append(el("span", "lead-star", "★"), " ", g.members[lead].name); } else leadCell.textContent = "Chưa có";
     tr.append(leadCell);
-    // Mỗi người một dòng: tên (trưởng nhóm có ★, đứng đầu), MSSV thẳng cột; lớp chỉ hiện khi khác lớp của nhóm
+    // Mỗi người một dòng: tên (trưởng nhóm có ★, đứng đầu), lớp của sinh viên (bấm để đổi lớp nhanh), MSSV thẳng cột
     const who = el("td", "group-members");
     const ul = el("ul", "gm-list");
-    const row = (cls, name, sid, extra) => {
+    const row = (cls, name, sid, tag) => {
       const li = el("li", `gm-row ${cls}`.trim());
       const nameEl = el("span", "gm-name", name);
-      li.append(nameEl, el("span", sid ? "gm-sid" : "gm-sid is-empty", sid || "—"));
-      if (extra) li.append(extra);
+      li.append(nameEl, tag || el("span"), el("span", sid ? "gm-sid" : "gm-sid is-empty", sid || "—"));
       ul.append(li);
       return { li, nameEl };
     };
     groupMembers(g).sort((a, b) => (b.key === lead) - (a.key === lead)).forEach(m => {
       const s = byKey.get(m.key), isLead = m.key === lead;
-      const other = s?.classId && s.classId !== groupClass(g) ? el("span", "chip chip-warn gm-tag", classShort(s)) : null;
-      if (other) other.title = "Sinh viên này học lớp khác với lớp của nhóm";
-      const { li, nameEl } = row(isLead ? "is-lead" : "", s?.name || m.name, s?.studentId || m.studentId, other);
+      const { li, nameEl } = row(isLead ? "is-lead" : "", s?.name || m.name, s?.studentId || m.studentId, s ? classButton(s, g) : null);
       if (isLead) { nameEl.prepend(el("span", "lead-star", "★ ")); li.title = "Trưởng nhóm"; }
       if (!s) { li.classList.add("is-gone"); li.title = "Sinh viên này không còn trong danh sách"; }
     });
@@ -665,6 +662,47 @@ $("groupConfigForm").addEventListener("submit", async e => {
   finally { $("groupConfigSave").disabled = false; }
 });
 wireDialog($("groupConfigDialog"));
+
+// ---------- Đổi lớp nhanh một sinh viên (bấm nhãn lớp trong ô Thành viên) ----------
+
+// Nhãn lớp của sinh viên; khác lớp của nhóm thì có viền cảnh báo. Chưa xếp lớp thì đề nghị vào lớp của nhóm.
+function classButton(s, g) {
+  const cls = CLASSES[s.classId] ? s.classId : "";
+  const b = el("button", `chip cls-chip gm-cls ${cls ? `cls-${cls}` : "cls-none"}${cls && cls !== groupClass(g) ? " is-off" : ""}`, cls ? CLASSES[cls].short : "Chưa xếp lớp");
+  b.type = "button";
+  b.title = cls && cls !== groupClass(g) ? "Học khác lớp với nhóm · bấm để đổi lớp" : "Bấm để đổi lớp";
+  b.setAttribute("aria-label", `Đổi lớp cho ${s.name || s.id} (đang ở ${cls ? CLASSES[cls].short : "chưa xếp lớp"})`);
+  b.addEventListener("click", () => quickMoveClass(s, g, b));
+  return b;
+}
+
+async function quickMoveClass(s, g, button) {
+  const from = CLASSES[s.classId] ? s.classId : "";
+  const to = from ? Object.keys(CLASSES).find(id => id !== from) : groupClass(g);
+  const who = `${s.name || s.id}${s.studentId ? ` (${s.studentId})` : ""}`;
+  const notes = [];
+  if (to !== groupClass(g)) notes.push(`Nhóm ${g.name} thuộc lớp ${CLASSES[groupClass(g)].short}, sau khi đổi bạn này sẽ học khác lớp với nhóm.`);
+  // Yêu cầu đổi lớp đang chờ sang đúng lớp này thì duyệt luôn (như bấm Duyệt ở mục Đổi lớp); sang lớp khác thì để nguyên
+  const request = s.classRequest?.status === "pending" ? s.classRequest : null;
+  const approves = request?.to === to;
+  if (approves) notes.push("Yêu cầu đổi lớp đang chờ của bạn này sẽ được duyệt luôn.");
+  else if (request) notes.push(`Bạn này đang có yêu cầu đổi sang lớp ${CLASSES[request.to]?.short || request.to} chờ duyệt ở mục Đổi lớp (không bị thay đổi).`);
+  const ok = await confirmDialog({
+    title: `Đổi sang lớp ${CLASSES[to].short}?`,
+    message: `${who} sẽ chuyển ${from ? `từ lớp ${CLASSES[from].name} ` : ""}sang lớp ${CLASSES[to].name}.${notes.length ? " " + notes.join(" ") : ""}`,
+    confirmLabel: `Đổi sang ${CLASSES[to].short}`,
+  });
+  if (!ok) return;
+  button.disabled = true;
+  try {
+    if (approves) await reviewClassRequest(s.id, request, true, ctx.email || "");
+    else await writeDocuments([{ path: `students/${s.id}`, data: { classId: to } }]);
+    $("groupErr").textContent = "";
+  } catch (err) {
+    $("groupErr").textContent = `Không đổi được lớp: ${err.code === "permission-denied" ? "không có quyền." : err.code || err.message}`;
+    button.disabled = false;
+  }
+}
 
 // ---------- Xuất Excel: một file, mỗi lớp một trang (bố cục theo mẫu Book1: gộp ô theo nhóm, tô xen kẽ, dòng tổng) ----------
 

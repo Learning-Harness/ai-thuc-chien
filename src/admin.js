@@ -139,7 +139,7 @@ function startWatch(user) {
   });
   stopSchedule = startSchedule({ majors: MAJORS, registrations: () => all, setBadge: nav.setBadge, select: nav.select });
   stopTeachers = startUsers({ setBadge: nav.setBadge, email: user.email });
-  stopGroups = startGroups({ setBadge: nav.setBadge });
+  stopGroups = startGroups({ setBadge: nav.setBadge, email: user.email });
   stopClassRequests = startClassRequests({ setBadge: nav.setBadge, email: user.email });
   if (nav.current === "diem-danh") loadAttendancePanel();
   if (nav.current === "diem-danh" && attendanceTab === "report") loadAttendanceReport();

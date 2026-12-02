@@ -153,13 +153,19 @@ tr.is-picked td { background: #FFF4EC; }
 /* Ô Thành viên: mỗi người một dòng, tên bên trái, MSSV thẳng cột bên phải */
 .group-members { min-width: 300px; max-width: 460px; }
 .gm-list { list-style: none; margin: 0; padding: 0; }
-.gm-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: 12px; padding: 3px 0; line-height: 1.35; }
+.gm-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 76px; align-items: center; column-gap: 10px; padding: 3px 0; line-height: 1.35; }
 .gm-row + .gm-row { border-top: 1px dashed var(--line); }
 .gm-name { overflow-wrap: anywhere; }
 .gm-row.is-lead .gm-name { font-weight: 600; }
 .gm-sid { font: .8rem/1.35 var(--f-mono, ui-monospace, monospace); color: var(--muted); letter-spacing: .02em; text-align: right; white-space: nowrap; }
 .gm-sid.is-empty { opacity: .5; }
-.gm-tag { grid-column: 1 / -1; justify-self: start; margin-top: 2px; font-size: .72rem; padding: 1px 8px; }
+/* Nhãn lớp của sinh viên: bấm để đổi lớp nhanh */
+.gm-cls { border: 1px solid transparent; font: inherit; font-size: .74rem; font-weight: 600; padding: 1px 9px; cursor: pointer; justify-self: end; transition: filter .15s, box-shadow .15s; }
+.gm-cls:hover { filter: brightness(.95); box-shadow: 0 0 0 2px rgba(23, 20, 31, .08); }
+.gm-cls:disabled { opacity: .5; cursor: progress; }
+.gm-cls.is-off { border-color: var(--err); }
+.gm-cls.cls-none { background: #F1ECE6; color: var(--muted); border-style: dashed; border-color: var(--line); }
+.gm-tag { justify-self: end; font-size: .72rem; padding: 1px 8px; white-space: nowrap; }
 .gm-wait { color: var(--muted); border: 1px dashed var(--line); border-radius: 999px; }
 .gm-row.is-wait .gm-name, .gm-row.is-gone .gm-name { color: var(--muted); font-style: italic; }
 .chip-wait { background: transparent; color: var(--muted); border: 1px dashed var(--line); border-radius: 999px; padding: 2px 9px; font-size: .8rem; }
