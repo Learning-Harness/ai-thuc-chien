@@ -57,21 +57,30 @@ function render() {
     const leadCell = el("td", lead ? "group-lead" : "muted");
     if (lead) { leadCell.append(el("span", "lead-star", "★"), " ", g.members[lead].name); } else leadCell.textContent = "Chưa có";
     tr.append(leadCell);
+    // Mỗi người một dòng: tên (trưởng nhóm có ★, đứng đầu), MSSV thẳng cột; lớp chỉ hiện khi khác lớp của nhóm
     const who = el("td", "group-members");
-    groupMembers(g).forEach(m => {
-      const s = byKey.get(m.key);
-      const lead = groupLeader(g) === m.key;
-      const chip = el("span", "chip chip-muted", lead ? `★ ${m.name}` : m.name);
-      if (lead) chip.title = "Trưởng nhóm";
-      if (classShort(s)) chip.append(el("small", null, ` · ${classShort(s)}`));
-      if (!s) chip.title = "Sinh viên này không còn trong danh sách";
-      who.append(chip, " ");
+    const ul = el("ul", "gm-list");
+    const row = (cls, name, sid, extra) => {
+      const li = el("li", `gm-row ${cls}`.trim());
+      const nameEl = el("span", "gm-name", name);
+      li.append(nameEl, el("span", sid ? "gm-sid" : "gm-sid is-empty", sid || "—"));
+      if (extra) li.append(extra);
+      ul.append(li);
+      return { li, nameEl };
+    };
+    groupMembers(g).sort((a, b) => (b.key === lead) - (a.key === lead)).forEach(m => {
+      const s = byKey.get(m.key), isLead = m.key === lead;
+      const other = s?.classId && s.classId !== groupClass(g) ? el("span", "chip chip-warn gm-tag", classShort(s)) : null;
+      if (other) other.title = "Sinh viên này học lớp khác với lớp của nhóm";
+      const { li, nameEl } = row(isLead ? "is-lead" : "", s?.name || m.name, s?.studentId || m.studentId, other);
+      if (isLead) { nameEl.prepend(el("span", "lead-star", "★ ")); li.title = "Trưởng nhóm"; }
+      if (!s) { li.classList.add("is-gone"); li.title = "Sinh viên này không còn trong danh sách"; }
     });
     groupPending(g).forEach(p => {
-      const chip = el("span", "chip chip-wait", p.name);
-      chip.title = `Chưa vào hệ thống${p.studentId.startsWith("_") ? "" : ` · MSSV ${p.studentId}`}`;
-      who.append(chip, " ");
+      const { li } = row("is-wait", p.name, p.studentId.startsWith("_") ? "" : p.studentId, el("span", "gm-tag gm-wait", "chưa vào hệ thống"));
+      li.title = "Có trong Sheet đăng ký nhưng chưa có trong danh sách sinh viên";
     });
+    who.append(ul);
     tr.append(who);
     const n = groupSize(g);
     const size = el("td");

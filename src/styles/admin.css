@@ -150,9 +150,18 @@ tr.is-picked td { background: #FFF4EC; }
 
 /* Nhóm thực hành (mục Nhóm ở admin, thẻ Nhóm trên /lich) */
 .group-name { font-weight: 600; }
-.group-members { max-width: 520px; }
-.group-members .chip { display: inline-block; margin: 2px 0; font-weight: 500; }
-.group-members .chip small { color: var(--muted); font-weight: 400; }
+/* Ô Thành viên: mỗi người một dòng, tên bên trái, MSSV thẳng cột bên phải */
+.group-members { min-width: 300px; max-width: 460px; }
+.gm-list { list-style: none; margin: 0; padding: 0; }
+.gm-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: 12px; padding: 3px 0; line-height: 1.35; }
+.gm-row + .gm-row { border-top: 1px dashed var(--line); }
+.gm-name { overflow-wrap: anywhere; }
+.gm-row.is-lead .gm-name { font-weight: 600; }
+.gm-sid { font: .8rem/1.35 var(--f-mono, ui-monospace, monospace); color: var(--muted); letter-spacing: .02em; text-align: right; white-space: nowrap; }
+.gm-sid.is-empty { opacity: .5; }
+.gm-tag { grid-column: 1 / -1; justify-self: start; margin-top: 2px; font-size: .72rem; padding: 1px 8px; }
+.gm-wait { color: var(--muted); border: 1px dashed var(--line); border-radius: 999px; }
+.gm-row.is-wait .gm-name, .gm-row.is-gone .gm-name { color: var(--muted); font-style: italic; }
 .chip-wait { background: transparent; color: var(--muted); border: 1px dashed var(--line); border-radius: 999px; padding: 2px 9px; font-size: .8rem; }
 .group-edit-list { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 2px; }
 .group-edit-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
