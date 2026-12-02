@@ -6,6 +6,7 @@ import { confirmDialog, wireDialog } from "../components/dialog.js";
 import { CLASSES } from "./course.js";
 import { timeWindowFields } from "../components/time-window.js";
 import { DEFAULT_WINDOW, windowOf, windowSummary } from "../lib/deadlines.js";
+import { downloadXlsx } from "../lib/xlsx.js";
 import {
   GROUP_MAX, GROUP_MIN, memberKey, groupMembers, groupPending, groupSize, groupLeader, groupClass, DEFAULT_GROUP_CLASS, normalize, cleanStudentId,
   topicLabel, sortTopics, groupData, planGroupImport
@@ -655,6 +656,82 @@ $("groupConfigForm").addEventListener("submit", async e => {
   finally { $("groupConfigSave").disabled = false; }
 });
 wireDialog($("groupConfigDialog"));
+
+// ---------- Xuất Excel: một file, mỗi lớp một trang (bố cục theo mẫu Book1: gộp ô theo nhóm, tô xen kẽ, dòng tổng) ----------
+
+const EXPORT_COLS = [
+  ["#", 5.5], ["Tên nhóm", 22], ["Đề tài", 45], ["STT", 6.5], ["Họ và tên", 30], ["MSSV", 13], ["Vai trò", 18], ["Sĩ số", 9],
+];
+const pad2 = n => String(n).padStart(2, "0");
+const todayParts = () => { const d = new Date(); return [pad2(d.getDate()), pad2(d.getMonth() + 1), d.getFullYear()]; };
+
+// Thành viên của nhóm theo thứ tự xuất: trưởng nhóm, các thành viên, rồi người giữ chỗ chưa vào hệ thống
+function exportPeople(g) {
+  const lead = groupLeader(g);
+  const members = groupMembers(g).sort((a, b) => (b.key === lead) - (a.key === lead)).map(m => {
+    const s = byKey.get(m.key);
+    return { name: s?.name || m.name, studentId: s?.studentId || m.studentId || "", role: m.key === lead ? "★ Trưởng nhóm" : "Thành viên", lead: m.key === lead };
+  });
+  const pending = groupPending(g).map(p => ({ name: p.name, studentId: p.studentId.startsWith("_") ? "" : p.studentId, role: "Chưa vào hệ thống" }));
+  return [...members, ...pending];
+}
+
+function groupSheet(classId) {
+  const c = CLASSES[classId], width = EXPORT_COLS.length, last = "H";
+  const list = sortedGroups().filter(g => groupClass(g) === classId);
+  const blank = s => Array.from({ length: width }, () => ({ s }));
+  const rows = [], merges = [`A1:${last}1`, `A2:${last}2`];
+  const [dd, mm, yyyy] = todayParts();
+  rows.push({ height: 34, cells: [{ v: `DANH SÁCH NHÓM – LỚP ${c.short.toUpperCase()}`, s: "title" }, ...blank("title").slice(1)] });
+  rows.push({ height: 20, cells: [{ v: `${c.name} · AI Thực Chiến FA26 · xuất ngày ${dd}/${mm}/${yyyy}`, s: "sub" }] });
+  rows.push({ cells: [] });
+  const statsRow = rows.length + 1; // hàng nhãn thống kê; hàng sau là số
+  rows.push({ height: 20, cells: [null, { v: "Số nhóm", s: "statHead" }, { v: "Tổng sinh viên", s: "statHead" }, { v: "Sĩ số TB/nhóm", s: "statHead" }] });
+  rows.push({ height: 24, cells: [] }); // điền sau khi biết vùng dữ liệu
+  const headRow = rows.length + 1;
+  rows.push({ height: 24, cells: EXPORT_COLS.map(([label]) => ({ v: label, s: "head" })) });
+  const first = rows.length + 1;
+  let people = 0;
+  list.forEach((g, i) => {
+    const alt = i % 2 ? "Alt" : "", st = k => k + alt;
+    const topic = topicOf(g.topicId);
+    const ppl = exportPeople(g);
+    const span = Math.max(ppl.length, 1), start = rows.length + 1, end = start + span - 1;
+    people += ppl.length;
+    for (let j = 0; j < span; j++) {
+      const p = ppl[j];
+      const top = j === 0;
+      rows.push({ height: 20, cells: [
+        { v: top ? i + 1 : null, s: st("center") },
+        { v: top ? g.name : null, s: st("group") },
+        { v: top ? (topic ? topicLabel(topic) : "Chưa chọn") : null, s: st("wrap") },
+        { v: p ? j + 1 : null, s: st("center") },
+        { v: p?.name, s: st(p?.lead ? "bold" : "text") },
+        { v: p?.studentId, s: st("center") },
+        { v: p?.role, s: st(p?.lead ? "lead" : "center") },
+        top ? { f: `COUNTA(E${start}:E${end})`, v: ppl.length, s: st("boldCenter") } : { s: st("boldCenter") },
+      ] });
+    }
+    if (span > 1) ["A", "B", "C", "H"].forEach(col => merges.push(`${col}${start}:${col}${end}`));
+  });
+  const lastData = Math.max(rows.length, first);
+  if (!list.length) rows.push({ height: 20, cells: [{ v: "Lớp chưa có nhóm.", s: "text" }, ...blank("text").slice(1)] });
+  rows[statsRow] = { height: 24, cells: [null,
+    { f: `COUNTA(B${first}:B${lastData})`, v: list.length, s: "statValue" },
+    { f: `COUNTA(E${first}:E${lastData})`, v: people, s: "statValue" },
+    { f: `IFERROR(C${statsRow + 1}/B${statsRow + 1},0)`, v: list.length ? Math.round(people / list.length * 10) / 10 : 0, s: "statDecimal" },
+  ] };
+  const totalRow = rows.length + 1;
+  rows.push({ height: 24, cells: [{ v: "TỔNG CỘNG", s: "total" }, ...blank("total").slice(1, width - 1), { f: `SUM(H${first}:H${lastData})`, v: people, s: "total" }] });
+  merges.push(`A${totalRow}:G${totalRow}`);
+  return { name: c.short, grid: { widths: EXPORT_COLS.map(([, w]) => w), rows, merges, freeze: headRow } };
+}
+
+function exportGroups() {
+  const [dd, mm, yyyy] = todayParts();
+  downloadXlsx(`Danh sách nhóm - AI Thực Chiến FA26 (${dd}-${mm}-${yyyy})`, Object.keys(CLASSES).map(groupSheet));
+}
+$("groupXlsx").addEventListener("click", exportGroups);
 
 export function startGroups(context = {}) {
   ctx = context;
