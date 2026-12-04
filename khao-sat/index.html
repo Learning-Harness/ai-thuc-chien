@@ -11,18 +11,21 @@
 <link rel="stylesheet" href="/src/styles/admin.css">
 <link rel="stylesheet" href="/src/styles/schedule.css">
 </head>
-<body>
+<body class="survey-body">
 <header class="bar">
-  <div class="bar-in full">
+  <div class="bar-in survey-bar-in">
     <a class="brand" href="/">AI Thực Chiến</a>
-    <a class="btn btn-ghost btn-sm" href="/lich/#binh-chon">Quay lại bình chọn</a>
+    <a class="survey-back" href="/lich/#binh-chon"><span aria-hidden="true">←</span> Bình chọn</a>
   </div>
 </header>
 <main class="survey-page">
   <header class="survey-page-head">
-    <p class="eyebrow">KHẢO SÁT KHÓA HỌC</p>
-    <h1>Chia sẻ trải nghiệm Learn Harness</h1>
-    <p class="muted">Đăng nhập bằng tài khoản sinh viên để gửi khảo sát. Bảng tổng hợp admin không hiển thị tên hoặc email.</p>
+    <div class="survey-page-copy">
+      <p class="eyebrow">KHẢO SÁT KHÓA HỌC</p>
+      <h1>Chia sẻ trải nghiệm Learn Harness</h1>
+      <p class="muted">Đánh giá khóa học để chúng tôi cải thiện nội dung và cách giảng dạy.</p>
+    </div>
+    <span class="survey-duration"><span aria-hidden="true">✦</span> 4 câu · khoảng 2 phút</span>
   </header>
 
   <section class="card center" id="surveyLoading">
@@ -31,7 +34,7 @@
 
   <section class="survey-access-card" id="surveyLogin" hidden>
     <h2>Đăng nhập để tiếp tục</h2>
-    <p class="muted">Hãy dùng đúng tài khoản sinh viên đã bình chọn. Khảo sát gắn với tài khoản để xác nhận hoàn tất.</p>
+    <p class="muted">Đăng nhập bằng tài khoản sinh viên đã được ghi danh. Mỗi tài khoản gửi khảo sát một lần.</p>
     <button class="btn btn-primary" id="surveySignIn" type="button">Đăng nhập với Google</button>
     <div id="surveyDemoLogin" hidden>
       <p class="muted">Đăng nhập demo chỉ dùng được trong môi trường dev.</p>
@@ -101,7 +104,7 @@
     </section>
     <section class="survey-access-card" id="surveyDenied" hidden>
       <h2>Không thể mở khảo sát</h2>
-      <p class="muted" id="surveyDeniedText">Hãy đăng nhập bằng tài khoản sinh viên đã dùng để bình chọn.</p>
+      <p class="muted" id="surveyDeniedText">Hãy đăng nhập bằng tài khoản sinh viên đã được ghi danh.</p>
       <button class="btn btn-ghost" id="surveySwitchAccount" type="button">Đổi tài khoản</button>
       <p class="err" id="surveyError" role="alert"></p>
     </section>
