@@ -667,3 +667,45 @@ body { display: flex; flex-direction: column; height: 100dvh; }
 .quota.is-full { flex-wrap: wrap; gap: 2px 6px; }
 .quota.is-full b, .quota.is-full span { color: #B42318; font-family: var(--f-body); }
 @media (max-width: 640px) { .groups-head-actions .quota { width: 100%; justify-content: center; border-radius: 12px; padding: 7px 12px; font-size: .82rem; } }
+
+/* --- Bình chọn dự án --- */
+#tabBinhChon { padding: 24px 16px 40px; }
+.vote-page { width: min(1160px, 100%); margin: 0 auto; }
+.vote-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 24px; margin-bottom: 20px; }
+.vote-head h1 { margin: 6px 0 6px; font-size: clamp(1.55rem, 1.2rem + 1.25vw, 2.15rem); letter-spacing: -.025em; line-height: 1.15; }
+.vote-head .muted { margin: 0; }
+.vote-state { flex: none; margin: 0; padding: 9px 14px; border: 1px solid var(--line); border-radius: 999px; background: #F7F2ED; color: var(--muted); font-size: .84rem; font-weight: 650; }
+.vote-state.is-open { border-color: #B9E5C8; background: #E9F6EE; color: #1E6B3D; }
+.vote-state.is-closed { background: #F1ECE6; }
+.vote-note { margin: 0 0 16px; padding: 11px 14px; border: 1px solid #F5D8A2; border-radius: 12px; background: #FFF6E5; color: #7A4F00; font-size: .88rem; }
+.vote-feedback { min-height: 1.4em; margin: 0 0 12px; color: #247342; font-size: .88rem; }
+.vote-feedback:empty { display: none; }
+.vote-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.vote-card { display: flex; flex-direction: column; align-items: stretch; min-width: 0; padding: 19px; border: 1px solid var(--line); border-radius: 18px; background: #fff; box-shadow: 0 4px 18px rgba(46, 35, 25, .035); }
+.vote-card.is-selected { border-color: #F0A36C; box-shadow: 0 0 0 2px rgba(243, 112, 33, .1), 0 8px 24px rgba(46, 35, 25, .06); }
+.vote-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.vote-project-label { color: var(--orange-deep); font-size: .68rem; font-weight: 750; letter-spacing: .1em; }
+.vote-picked { padding: 3px 9px; border-radius: 999px; background: #FFF1E4; color: var(--orange-deep); font-size: .7rem; font-weight: 700; }
+.vote-project-name { margin: 0 0 6px; font-size: 1.22rem; line-height: 1.25; overflow-wrap: anywhere; }
+.vote-topic { min-height: 2.8em; margin: 0 0 16px; color: var(--ink); font-size: .9rem; line-height: 1.45; }
+.vote-topic::before { content: "Đề tài · "; color: var(--muted); }
+.vote-topic.is-empty { color: var(--muted); font-style: italic; }
+.vote-topic.is-empty::before { content: ""; }
+.vote-members-title { margin: 0 0 8px; color: var(--muted); font-size: .72rem; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; }
+.vote-members { display: grid; gap: 6px; margin: 0 0 18px; padding: 0; list-style: none; }
+.vote-members li { position: relative; padding-left: 17px; color: var(--ink); font-size: .84rem; line-height: 1.4; overflow-wrap: anywhere; }
+.vote-members li::before { content: ""; position: absolute; left: 1px; top: .52em; width: 6px; height: 6px; border-radius: 50%; background: #E9A36D; }
+.vote-action { width: 100%; margin-top: auto; }
+.vote-action.is-picked { border-color: #F3D9C4; background: #FFF7F0; color: var(--orange-deep); }
+.vote-empty { grid-column: 1 / -1; margin: 0; padding: 24px; border: 1px dashed #E2D6CA; border-radius: 16px; background: #FCFAF8; color: var(--muted); text-align: center; }
+@media (max-width: 1000px) { .vote-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 760px) {
+  #tabBinhChon { padding: 18px 16px 32px; }
+  .vote-head { display: grid; align-items: start; gap: 12px; margin-bottom: 16px; }
+  .vote-state { justify-self: start; border-radius: 12px; }
+  .vote-grid { grid-template-columns: 1fr; gap: 10px; }
+  .vote-card { padding: 16px; border-radius: 15px; }
+  .vote-project-name { font-size: 1.12rem; }
+  .vote-topic { min-height: 0; margin-bottom: 13px; }
+  .vote-members { margin-bottom: 14px; }
+}

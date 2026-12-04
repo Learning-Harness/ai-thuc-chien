@@ -324,6 +324,18 @@ export function makeRules(store) {
         delete: () => isAdmin() || (isListed() && deepEqual(filled(old.members), [myKey()]) && filled(old.pending).length === 0),
       },
 
+      voteConfig: {
+        get: () => isAdmin() || (id === "config" && isListed()),
+        list() { return this.get(); },
+        create: () => isAdmin(), update: () => isAdmin(), delete: () => isAdmin(),
+      },
+      votes: {
+        get: () => isAdmin() || (isListed() && id === memberKey(myEmail())),
+        list: () => isAdmin(),
+        create: () => false, update: () => false,
+        delete: () => isAdmin(),
+      },
+
       attendance: {
         get: () => isAdmin()
           || (id === "config" && (isListed() || isTeacher()))

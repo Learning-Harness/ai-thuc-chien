@@ -1,7 +1,7 @@
 // Các thao tác dữ liệu (không phụ thuộc HTTP): đọc, truy vấn, ghi theo lô, hai transaction điểm danh.
 // Mọi thao tác đều qua rules.js; lỗi ném ra mang `code` giống mã lỗi của Firestore.
 import { COLLECTIONS } from "./store.js";
-import { makeRules, memberKey, memberValue, normalize } from "./rules.js";
+import { makeRules, memberKey, memberValue, normalize, OWNERS } from "./rules.js";
 
 export class ApiError extends Error {
   constructor(code, message = code) { super(message); this.code = code; }
@@ -175,6 +175,43 @@ export function createCore(store, { now = () => Date.now() } = {}) {
     return { ok: true, changes };
   }
 
+  function castVote(auth, { groupId }) {
+    if (!auth?.emailVerified || typeof auth.email !== "string") throw new ApiError("permission-denied");
+    const email = auth.email.toLowerCase(), student = store.get("students", email);
+    if (!student) throw new ApiError("permission-denied");
+    const time = now(), config = store.get("voteConfig", "config") || {};
+    if (config.enabled !== true || !Number.isFinite(config.startAt) || !Number.isFinite(config.endAt) || time < config.startAt || time >= config.endAt)
+      throw new ApiError("failed-precondition", "Bình chọn hiện không mở.");
+    const group = store.get("groups", groupId);
+    if (!group) throw new ApiError("not-found", "Không tìm thấy nhóm.");
+    const voterKey = memberKey(email);
+    if (group.members?.[voterKey]) throw new ApiError("failed-precondition", "Bạn không thể bình chọn nhóm của mình.");
+    const id = voterKey, old = store.get("votes", id);
+    const data = { groupId, updatedAt: { __ts: time } };
+    store.commit([{ col: "votes", id, data }]);
+    return { ok: true, changed: old?.groupId !== groupId, changes: [{ col: "votes", id, data }] };
+  }
+
+  function votingState(auth) {
+    if (!auth?.emailVerified || typeof auth.email !== "string" || !store.get("students", auth.email.toLowerCase())) throw deny();
+    const config = store.get("voteConfig", "config") || {};
+    const time = now();
+    const open = config.enabled === true && Number.isFinite(config.startAt) && Number.isFinite(config.endAt) && time >= config.startAt && time < config.endAt;
+    const vote = store.get("votes", memberKey(auth.email));
+    const myGroupIds = store.all("groups").filter(([, g]) => g.members?.[memberKey(auth.email)]).map(([id]) => id);
+    return { config: { enabled: config.enabled === true, startAt: config.startAt ?? null, endAt: config.endAt ?? null }, open, myGroupId: myGroupIds[0] ?? null, myGroupIds, votedGroupId: vote?.groupId ?? null };
+  }
+
+  function votingResults(auth) {
+    const email = String(auth?.email || "").toLowerCase(), teachers = store.get("attendance", "teachers") || {};
+    if (auth?.emailVerified !== true || (!OWNERS.includes(email) && !(teachers.admins || []).map(x => String(x).toLowerCase()).includes(email))) throw deny();
+    const counts = new Map();
+    for (const [, vote] of store.all("votes")) counts.set(vote.groupId, (counts.get(vote.groupId) || 0) + 1);
+    const projects = store.all("groups").map(([id, g]) => ({ id, name: g.name || "Nhóm chưa đặt tên", topicId: g.topicId || null, classId: g.classId || null, memberCount: Object.values(g.members || {}).filter(Boolean).length, votes: counts.get(id) || 0 }));
+    projects.sort((a, b) => b.votes - a.votes || a.name.localeCompare(b.name, "vi", { numeric: true }));
+    return { projects, totalVotes: [...counts.values()].reduce((n, x) => n + x, 0), config: store.get("voteConfig", "config") || {} };
+  }
+
   // Sinh viên tìm bạn để thêm vào nhóm (theo tên, MSSV hoặc email). Sinh viên không đọc được danh sách students,
   // nên chỉ trả những gì cần để thêm: khoá thành viên, giá trị thành viên, lớp, email đã che và nhóm hiện tại.
   function searchStudents(auth, { q } = {}) {
@@ -204,5 +241,5 @@ export function createCore(store, { now = () => Date.now() } = {}) {
     return { results: hits.slice(0, 8).map(({ rank, ...h }) => h) };
   }
 
-  return { getDoc, query, write, rotateQr, createSession, searchStudents };
+  return { getDoc, query, write, rotateQr, createSession, searchStudents, castVote, votingState, votingResults };
 }

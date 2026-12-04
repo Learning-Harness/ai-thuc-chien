@@ -329,6 +329,40 @@
       </div>
     </div>
 
+    <div class="panel-page" id="pBinhChon" data-title="Bình chọn dự án" hidden>
+      <p class="muted" id="voteSummary" data-meta></p>
+      <section class="vote-config card" aria-labelledby="voteConfigTitle">
+        <div class="vote-config-head">
+          <div><h2 id="voteConfigTitle">Cài đặt bình chọn</h2><p class="muted">Hãy đặt đủ giờ bắt đầu và kết thúc theo giờ Việt Nam.</p></div>
+          <span class="status-pill" id="voteStatus">Đang tải…</span>
+        </div>
+        <form id="voteConfigForm">
+          <label class="cfg-toggle">
+            <input type="checkbox" name="enabled" role="switch" id="voteEnabled">
+            <span class="cfg-toggle-ui" aria-hidden="true"></span>
+            <span class="cfg-toggle-text"><b>Cho phép sinh viên bình chọn</b><small>Tắt sẽ khoá bình chọn ngay lập tức.</small></span>
+          </label>
+          <div class="form-grid vote-time-grid">
+            <label class="fld">Bắt đầu <input type="datetime-local" id="voteStartAt" required></label>
+            <label class="fld">Kết thúc <input type="datetime-local" id="voteEndAt" required></label>
+          </div>
+          <p class="muted" id="voteTimeHint">Bình chọn chỉ mở trong khoảng thời gian đã đặt.</p>
+          <p class="err" id="voteConfigErr" role="alert"></p>
+          <div class="vote-config-actions"><button class="btn btn-primary" id="voteConfigSave" type="submit">Lưu cài đặt</button></div>
+        </form>
+      </section>
+      <section class="vote-stats" id="voteStats" aria-label="Thống kê bình chọn"></section>
+      <div class="vote-table-head"><div><h2>Xếp hạng dự án</h2><p class="muted" id="voteRankMeta">Đang tải kết quả…</p></div><button class="btn btn-ghost btn-sm" id="voteRefresh" type="button">Làm mới</button></div>
+      <p class="err" id="voteErr" role="alert"></p>
+      <div class="table-wrap">
+        <table class="vote-rank-table">
+          <thead><tr><th>Hạng</th><th>Dự án / nhóm</th><th>Lớp</th><th>Thành viên</th><th>Lượt chọn</th><th>Tỉ trọng</th></tr></thead>
+          <tbody id="voteRows"></tbody>
+        </table>
+        <p class="empty muted" id="voteEmpty" hidden>Chưa có lượt bình chọn nào.</p>
+      </div>
+    </div>
+
     <div class="panel-page" id="pNguoiDung" data-title="Người dùng" hidden>
       <p class="muted" id="userSummary" data-meta></p>
       <div class="tools" data-actions>

@@ -8,6 +8,7 @@ import { createClawdWalker } from "./components/clawd-walker.js";
 import { SID_RE, cleanSid, safeUrl } from "./lib/schedule.js";
 import { CLASSES, applySessionEdits } from "./scripts/course.js";
 import { startStudentGroups } from "./scripts/student-groups.js";
+import { startStudentVoting } from "./scripts/student-voting.js";
 import { startClassChange } from "./scripts/student-class-change.js";
 import { isAdminEmail } from "./lib/admins.js";
 import "./styles/attendance.css";
@@ -57,8 +58,8 @@ function setIdentity(name, sid, email) {
 }
 
 // Hai tab trên header: Lịch học (lịch + điểm danh) và Nhóm. Tab đang mở giữ ở #lich / #nhom.
-const TABS = ["lich", "nhom"];
-const panelOf = tab => $(tab === "nhom" ? "tabNhom" : "tabLich");
+const TABS = ["lich", "nhom", "binh-chon"];
+const panelOf = tab => $(({ nhom: "tabNhom", "binh-chon": "tabBinhChon" })[tab] || "tabLich");
 function showTab(tab, focus = false) {
   if (!TABS.includes(tab)) tab = "lich";
   document.querySelectorAll("#mainTabs [role=tab]").forEach(b => {
@@ -84,6 +85,7 @@ addEventListener("hashchange", () => showTab(location.hash.slice(1)));
 
 let gen = 0;   // tăng mỗi lần đổi tài khoản, để bỏ kết quả của lần tải cũ
 let stopGroups = null; // thẻ Nhóm thực hành
+let stopVoting = null;
 let stopClassChange = null; // xin đổi lớp
 let me = null; // { email, name, studentId, major, term, classId }
 let stopZalo = null;                // ngừng theo dõi schedule/config khi đổi tài khoản
@@ -127,6 +129,7 @@ onUserChange(async user => {
   setZalo("");
   if (stopZalo) { stopZalo(); stopZalo = null; }
   if (stopGroups) { stopGroups(); stopGroups = null; }
+  if (stopVoting) { stopVoting(); stopVoting = null; }
   if (stopClassChange) { stopClassChange(); stopClassChange = null; }
   stopCurrents.forEach(stop => stop());
   stopCurrents = [];
@@ -256,6 +259,7 @@ $("infoEdit").addEventListener("click", () => askInfo(true));
 
 function enterMain() {
   if (!stopGroups) stopGroups = startStudentGroups(me);
+  if (!stopVoting) stopVoting = startStudentVoting(me);
   if (!stopClassChange) stopClassChange = startClassChange(me);
   setIdentity(me.name, me.studentId, me.email);
   $("meClass").textContent = CLASSES[me.classId]?.short || "Chưa xếp lớp";

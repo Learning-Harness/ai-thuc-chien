@@ -15,11 +15,11 @@ const $ = id => document.getElementById(id);
 const views = ["vLoading", "vLogin", "vDenied", "vList"];
 const showView = id => views.forEach(v => { $(v).hidden = v !== id; });
 
-let all = [], stopWatch = null, stopSchedule = null, stopTeachers = null, stopGroups = null, stopClassRequests = null, stopAttendance = null, stopAttendanceReport = null;
-let adminUser = null, attendanceLoad = 0, attendanceReportLoad = 0;
+let all = [], stopWatch = null, stopSchedule = null, stopTeachers = null, stopGroups = null, stopClassRequests = null, stopAttendance = null, stopAttendanceReport = null, stopVoting = null;
+let adminUser = null, attendanceLoad = 0, attendanceReportLoad = 0, votingLoad = 0;
 // null = admin (mọi lớp); mảng id lớp = giảng viên, chỉ thấy Điểm danh và Báo cáo của các lớp đó (gán ở mục Lớp)
 let staffClasses = null, userGen = 0;
-const ADMIN_ONLY = ["dang-ky", "sinh-vien", "lop", "doi-lop", "nhom", "nguoi-dung"];
+const ADMIN_ONLY = ["dang-ky", "sinh-vien", "lop", "doi-lop", "nhom", "binh-chon", "nguoi-dung"];
 
 const toDate = ts => (ts && typeof ts.toDate === "function" ? ts.toDate() : null);
 const fmtDate = ts => { const d = toDate(ts); return d ? d.toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" }) : "—"; };
@@ -35,6 +35,7 @@ const ICONS = {
   layers: '<path d="m12 2 10 5-10 5L2 7l10-5z"/><path d="m2 17 10 5 10-5M2 12l10 5 10-5"/>',
   teacher: '<circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/><path d="m17 4 1.5 1.5L21 3"/>',
   group: '<circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M3 20v-1a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v1M15 14.5a4 4 0 0 1 6 3.5v1"/>',
+  vote: '<path d="M3 3v18h18M8 14l4-4 4 3 5-7"/><path d="M17 6h4v4"/>',
   check: '<path d="M20 6 9 17l-5-5"/><circle cx="12" cy="12" r="10"/>',
   swap: '<path d="M4 8h13l-3-3M20 16H7l3 3"/>'
 };
@@ -44,6 +45,7 @@ const NAV_ITEMS = [
   { id: "lop", label: "Lớp", panel: "pLop", icon: ICONS.layers },
   { id: "doi-lop", label: "Đổi lớp", panel: "pDoiLop", icon: ICONS.swap },
   { id: "nhom", label: "Nhóm", panel: "pNhom", icon: ICONS.group },
+  { id: "binh-chon", label: "Bình chọn", panel: "pBinhChon", icon: ICONS.vote },
   { id: "nguoi-dung", label: "Người dùng", panel: "pNguoiDung", icon: ICONS.teacher },
   { id: "diem-danh", label: "Điểm danh", panel: "pDiemDanh", icon: ICONS.check }
 ];
@@ -64,6 +66,7 @@ const nav = createSidebar({
   onChange: id => {
     if (id === "diem-danh") loadAttendancePanel();
     if (id === "diem-danh" && attendanceTab === "report") loadAttendanceReport();
+    if (id === "binh-chon") loadVotingPanel();
   }
 });
 $("sidebarSlot").replaceWith(nav.el);
@@ -161,6 +164,14 @@ function loadAttendanceReport() {
   }).catch(e => { $("attendanceReportErr").textContent = `Không mở được báo cáo: ${e.message}`; });
 }
 
+function loadVotingPanel() {
+  if (!adminUser || stopVoting) return;
+  const load = ++votingLoad;
+  import("./scripts/admin-voting.js").then(({ startAdminVoting }) => {
+    if (load === votingLoad && adminUser && !stopVoting) stopVoting = startAdminVoting();
+  }).catch(e => { $("voteErr").textContent = `Không mở được bảng bình chọn: ${e.message}`; });
+}
+
 // Vai trò theo attendance/teachers: admin thêm từ mục Người dùng, hoặc giảng viên với các lớp được gán.
 // Người không thuộc hai nhóm này bị rules từ chối đọc → không có quyền gì
 async function staffRoleOf(email) {
@@ -187,6 +198,8 @@ onUserChange(async user => {
   attendanceReportLoad++;
   if (stopAttendance) { stopAttendance(); stopAttendance = null; }
   if (stopAttendanceReport) { stopAttendanceReport(); stopAttendanceReport = null; }
+  votingLoad++;
+  if (stopVoting) { stopVoting(); stopVoting = null; }
   $("who").hidden = !user;
   if (!user) { showView("vLogin"); return; }
   $("whoMail").textContent = user.email;
@@ -204,6 +217,7 @@ onUserChange(async user => {
     adminUser = user;
     showView("vList");
     startWatch(user);
+    if (nav.current === "binh-chon") loadVotingPanel();
     return;
   }
   const { classes } = role;

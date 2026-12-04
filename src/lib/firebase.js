@@ -192,3 +192,8 @@ export const reviewClassRequest = (email, request, approved, reviewer) => writeO
 export const createTopic = (id, name) => writeOne(`topics/${id}`, "set", { name, order: null, updatedAt: serverTimestamp() });
 // Tìm bạn để thêm vào nhóm: [{ key, member: { name, studentId }, classId, email (đã che), group (tên nhóm đang ở | null) }]
 export const searchStudents = async q => (await call("/api/search-students", { q })).results;
+
+// Bình chọn dự án: phiếu được ghi tại server theo tài khoản đã xác thực; client không gửi mã người bỏ phiếu.
+export const getVotingState = () => call("/api/voting-state", {});
+export const castProjectVote = groupId => call("/api/cast-vote", { groupId });
+export const getVotingResults = () => call("/api/voting-results", {});

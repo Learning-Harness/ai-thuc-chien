@@ -131,7 +131,7 @@ function subscribe(body, auth) {
 }
 
 // --- HTTP ---
-const STATUS = { "invalid-argument": 400, unauthenticated: 401, "permission-denied": 403, "not-found": 404, "resource-exhausted": 429 };
+const STATUS = { "invalid-argument": 400, unauthenticated: 401, "permission-denied": 403, "not-found": 404, "resource-exhausted": 429, "failed-precondition": 409 };
 
 function cors(req, res) {
   const origin = req.headers.origin;
@@ -169,6 +169,9 @@ const routes = {
   "POST /api/rotate-qr": (b, a) => { const r = core.rotateQr(a, b); notify(r.changes); return { ok: r.ok }; },
   "POST /api/create-session": (b, a) => { const r = core.createSession(a, b); notify(r.changes); return { ok: r.ok }; },
   "POST /api/search-students": (b, a) => core.searchStudents(a, b),
+  "POST /api/cast-vote": (b, a) => { const r = core.castVote(a, b); notify(r.changes); return { ok: r.ok, changed: r.changed }; },
+  "POST /api/voting-state": (_b, a) => core.votingState(a),
+  "POST /api/voting-results": (_b, a) => core.votingResults(a),
   "POST /api/subscribe": (b, a) => { subscribe(b, a); return { ok: true }; },
   "POST /api/unsubscribe": (b, a) => { connFor(b, a).subs.delete(b.sub); return { ok: true }; },
 };

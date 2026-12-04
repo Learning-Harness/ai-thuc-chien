@@ -22,6 +22,9 @@
       <button class="tab" type="button" role="tab" id="tabBtnNhom" data-tab="nhom" aria-controls="tabNhom">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M15.5 5.2a3.5 3.5 0 0 1 0 6.6M17.5 14.8c2.2.6 3.6 2.4 4 5.2"/></svg>Nhóm<span class="tab-dot" id="groupTabDot" hidden></span>
       </button>
+      <button class="tab" type="button" role="tab" id="tabBtnBinhChon" data-tab="binh-chon" aria-controls="tabBinhChon">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3z"/></svg>Bình chọn
+      </button>
     </nav>
     <!-- Hồ sơ góc phải: avatar, tên – MSSV, email; bấm mở menu Sửa thông tin / Đăng xuất -->
     <div class="who" id="who" hidden>
@@ -142,6 +145,24 @@
         <p class="err" id="groupCardErr" role="alert"></p>
         <div id="groupBody"></div>
       </div>
+    </div>
+    <!-- Tab Bình chọn dự án -->
+    <div class="tab-panel" id="tabBinhChon" role="tabpanel" aria-labelledby="tabBtnBinhChon" hidden>
+      <section class="vote-page" aria-labelledby="voteTitle">
+        <header class="vote-head">
+          <div>
+            <p class="eyebrow">GIẢI THƯỞNG DỰ ÁN</p>
+            <h1 id="voteTitle">Bình chọn dự án bạn ấn tượng nhất</h1>
+            <p class="muted">Hãy xem các đề tài và thành viên, rồi chọn dự án xứng đáng nhận giải.</p>
+          </div>
+          <p class="vote-state" id="voteState" role="status" aria-live="polite">Đang tải trạng thái bình chọn…</p>
+        </header>
+        <p class="vote-note" id="voteOwnNote" hidden>Bạn không thể bình chọn cho dự án của nhóm mình.</p>
+        <p class="vote-feedback" id="voteFeedback" role="status" aria-live="polite"></p>
+        <div class="vote-grid" id="voteProjects" aria-live="polite" aria-busy="true">
+          <p class="vote-empty">Đang tải danh sách dự án…</p>
+        </div>
+      </section>
     </div>
     <p class="err" id="mainErr" role="alert"></p>
   </section>
