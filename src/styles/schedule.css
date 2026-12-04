@@ -728,6 +728,9 @@ body.survey-body { height:auto; min-height:100dvh; }
 .survey-access-card h2 { margin:0 0 8px; font-size:1.2rem; }
 .survey-access-card .muted { max-width:460px; margin:0 auto 14px; font-size:.88rem; line-height:1.6; }
 .survey-access-card .btn { min-width:190px; margin-top:8px; }
+.survey-done-card { display:grid; justify-items:center; gap:16px; }
+.survey-done-card .course-survey-done { width:100%; }
+.survey-done-card .btn { margin:0; text-decoration:none; }
 .survey-page .course-survey { margin-top:0; padding:clamp(20px,3.2vw,32px); border-radius:22px; background:#fff; box-shadow:0 14px 38px rgba(46,35,25,.06); }
 .survey-account { display:inline-flex; align-items:center; max-width:100%; margin:0 0 14px; padding:6px 10px; border:1px solid var(--line); border-radius:999px; background:#fff; color:var(--muted); font-size:.78rem; overflow-wrap:anywhere; }
 .survey-page .course-survey-done { margin:0; }
