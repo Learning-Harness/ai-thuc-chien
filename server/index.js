@@ -170,9 +170,11 @@ const routes = {
   "POST /api/create-session": (b, a) => { const r = core.createSession(a, b); notify(r.changes); return { ok: r.ok }; },
   "POST /api/search-students": (b, a) => core.searchStudents(a, b),
   "POST /api/cast-vote": (b, a) => { const r = core.castVote(a, b); notify(r.changes); return { ok: r.ok, changed: r.changed }; },
-  "POST /api/clear-vote": (_b, a) => { const r = core.clearVote(a); notify(r.changes); return { ok: r.ok, removed: r.removed }; },
+  "POST /api/clear-vote": (b, a) => { const r = core.clearVote(a, b); notify(r.changes); return { ok: r.ok, removed: r.removed }; },
   "POST /api/voting-state": (_b, a) => core.votingState(a),
-  "POST /api/voting-results": (_b, a) => core.votingResults(a),
+  "POST /api/voting-results": (b, a) => core.votingResults(a, b),
+  "POST /api/submit-course-survey": (b, a) => core.submitCourseSurvey(a, b),
+  "POST /api/course-survey-results": (_b, a) => core.courseSurveyResults(a),
   "POST /api/subscribe": (b, a) => { subscribe(b, a); return { ok: true }; },
   "POST /api/unsubscribe": (b, a) => { connFor(b, a).subs.delete(b.sub); return { ok: true }; },
 };

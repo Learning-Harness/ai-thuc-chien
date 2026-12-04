@@ -45,13 +45,17 @@ test("bình chọn giới hạn trong lớp sinh viên; có thể bỏ phiếu k
   store.commit([
     { col: "voteConfig", id: "config", data: { enabled: true, startAt: NOW - 1_000, endAt: NOW + 60_000 } },
     { col: "groups", id: "modern-project", data: { classId: "modern", members: {} } },
+    { col: "groups", id: "modern-project-2", data: { classId: "modern", members: {} } },
     { col: "groups", id: "harness-project", data: { classId: "harness", members: {} } },
   ]);
 
   assert.equal(core.votingState(student).classId, "modern");
   assert.equal(core.castVote(student, { groupId: "modern-project" }).ok, true);
   assert.equal(store.all("votes").length, 1);
+  assert.equal(core.castVote(student, { groupId: "modern-project-2" }).changed, true);
   assert.throws(() => core.castVote(student, { groupId: "harness-project" }), error => error.code === "failed-precondition");
+  assert.throws(() => core.clearVote(student), error => error.code === "failed-precondition");
+  core.submitCourseSurvey(student, { ratings: { content: 4, teaching: 4, practice: 5, overall: 4 } });
   assert.equal(core.clearVote(student).ok, true);
   assert.equal(store.all("votes").length, 0);
 

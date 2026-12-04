@@ -195,6 +195,8 @@ export const searchStudents = async q => (await call("/api/search-students", { q
 
 // Bình chọn dự án: phiếu được ghi tại server theo tài khoản đã xác thực; client không gửi mã người bỏ phiếu.
 export const getVotingState = () => call("/api/voting-state", {});
-export const castProjectVote = groupId => call("/api/cast-vote", { groupId });
-export const clearProjectVote = () => call("/api/clear-vote", {});
-export const getVotingResults = () => call("/api/voting-results", {});
+export const castProjectVote = (groupId, round = "preliminary") => call("/api/cast-vote", { groupId, round });
+export const clearProjectVote = (round = "preliminary") => call("/api/clear-vote", { round });
+export const getVotingResults = (round = "preliminary") => call("/api/voting-results", { round });
+export const submitCourseSurvey = payload => call("/api/submit-course-survey", payload);
+export const getCourseSurveyResults = () => call("/api/course-survey-results", {});

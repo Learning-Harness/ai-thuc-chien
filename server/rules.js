@@ -335,6 +335,13 @@ export function makeRules(store) {
         create: () => false, update: () => false,
         delete: () => isAdmin(),
       },
+      courseSurveyResponses: {
+        // Chỉ các route khảo sát phía server đọc/ghi; không trả dữ liệu định danh/pseudonymous ID qua API document chung.
+        get: () => false,
+        list: () => false,
+        create: () => false, update: () => false,
+        delete: () => false,
+      },
 
       attendance: {
         get: () => isAdmin()

@@ -1,5 +1,5 @@
 // Tab bình chọn dự án trên /lich. Quyền ghi và giới hạn phiếu do backend kiểm tra.
-import { watchCollection, getVotingState, castProjectVote, clearProjectVote } from "../lib/firebase.js";
+import { watchCollection, getVotingState, castProjectVote, clearProjectVote, submitCourseSurvey } from "../lib/firebase.js";
 import { groupClass, groupMembers, topicLabel } from "../lib/groups.js";
 import { CLASSES } from "./course.js";
 
@@ -20,21 +20,41 @@ export function startStudentVoting(me) {
 
   const topicOf = id => topics.find(topic => topic.id === id);
   const selectedGroup = () => groups.find(group => group.id === state?.votedGroupId);
+  const roundName = () => state?.round === "final" ? "chung kết" : "sơ loại";
+  const updateRoundHeader = () => {
+    const final = state?.round === "final";
+    $("voteRoundLabel").textContent = final ? "VÒNG CHUNG KẾT" : "VÒNG SƠ LOẠI";
+    $("voteTitle").textContent = final ? "Bình chọn nhóm xuất sắc nhất" : "Bình chọn dự án bạn ấn tượng nhất";
+    $("voteRoundDescription").textContent = final
+      ? "Chọn một nhóm vào chung kết từ tất cả các lớp. Đây là phiếu riêng, không thay đổi lựa chọn ở vòng sơ loại."
+      : "Hãy xem các đề tài và thành viên, rồi chọn dự án xứng đáng nhận giải.";
+  };
   const statusText = () => {
     if (!state) return "Đang tải trạng thái bình chọn…";
-    if (!state.open) return "Bình chọn hiện đang đóng";
-    return state.votedGroupId ? `Bạn đã bình chọn · ${selectedGroup()?.name || "Đã ghi nhận"}` : "Bình chọn đang mở";
+    if (state.surveyRequired) return "Bạn có thể đổi lựa chọn; gửi khảo sát để hoàn tất";
+    if (!state.open) {
+      if (state.roundStatus === "upcoming") {
+        const start = new Date(state.round === "final" ? state.config.final.startAt : state.config.startAt);
+        return `${state.round === "final" ? "Chung kết" : "Bình chọn sơ loại"} mở lúc ${new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" }).format(start)}`;
+      }
+      return state.roundStatus === "ended" ? `Vòng ${roundName()} đã kết thúc` : `Vòng ${roundName()} hiện đang tắt`;
+    }
+    return state.votedGroupId ? `Đã bình chọn vòng ${roundName()} · ${selectedGroup()?.name || "Đã ghi nhận"}` : `Vòng ${roundName()} đang mở`;
   };
   const render = () => {
     if (ended) return;
     const stateEl = $("voteState"), list = $("voteProjects"), feedback = $("voteFeedback");
     if (!stateEl || !list || !feedback) return;
     stateEl.textContent = statusText();
+    updateRoundHeader();
     stateEl.classList.toggle("is-open", !!state?.open);
     stateEl.classList.toggle("is-closed", !!state && !state.open);
+    $("courseSurvey").hidden = !state?.surveyRequired;
+    $("courseSurveyDone").hidden = !state?.surveyCompleted;
+    $("courseSurveySubmit").disabled = busy;
     $("voteOwnNote").hidden = !state?.myGroupId;
     $("voteClear").hidden = !state?.votedGroupId;
-    $("voteClear").disabled = busy || !state?.open;
+    $("voteClear").disabled = busy || !state?.open || !!state?.surveyRequired;
     $("voteClearHint").hidden = !state?.votedGroupId || !!state?.open;
 
     const failure = groupError || topicError;
@@ -49,7 +69,7 @@ export function startStudentVoting(me) {
       list.setAttribute("aria-busy", "true");
       return;
     }
-    if (!CLASSES[state.classId]) {
+    if (state.round !== "final" && !CLASSES[state.classId]) {
       $("voteFilterRow").hidden = true;
       list.setAttribute("aria-busy", "false");
       list.replaceChildren(el("p", "vote-empty", "Bạn chưa được xếp lớp nên chưa thể bình chọn dự án."));
@@ -57,14 +77,21 @@ export function startStudentVoting(me) {
     }
 
     const ownGroups = new Set(state.myGroupIds || [state.myGroupId].filter(Boolean));
-    const projects = groups.filter(group => groupClass(group) === state.classId && !ownGroups.has(group.id))
+    const finalGroupIds = new Set(state.round === "final" ? state.finalGroupIds || [] : []);
+    const projects = groups.filter(group => (state.round === "final" || groupClass(group) === state.classId) && !ownGroups.has(group.id)
+      && (state.round !== "final" || finalGroupIds.has(group.id)))
       .sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "vi", { numeric: true }));
     $("voteFilterRow").hidden = false;
-    $("voteClassName").textContent = CLASSES[state.classId].short;
+    $("voteFilterLabel").textContent = state.round === "final" ? "Các lớp vào chung kết" : "Chỉ hiển thị dự án lớp";
+    $("voteClassName").textContent = state.round === "final"
+      ? [...new Set(projects.map(group => CLASSES[groupClass(group)]?.short).filter(Boolean))].join(" · ") || "Chưa có nhóm phù hợp"
+      : CLASSES[state.classId].short;
     $("voteProjectCount").textContent = `${projects.length} dự án`;
     if (!projects.length) {
       list.setAttribute("aria-busy", "false");
-      list.replaceChildren(el("p", "vote-empty", `Lớp ${CLASSES[state.classId].short} chưa có dự án phù hợp để bình chọn.`));
+      list.replaceChildren(el("p", "vote-empty", state.round === "final"
+        ? "Chưa có nhóm chung kết phù hợp để bình chọn."
+        : `Lớp ${CLASSES[state.classId].short} chưa có dự án phù hợp để bình chọn.`));
       return;
     }
 
@@ -85,7 +112,7 @@ export function startStudentVoting(me) {
       const members = el("ul", "vote-members");
       groupMembers(group).forEach(member => members.append(el("li", "", member.name || "Thành viên")));
       const pick = el("button", chosen ? "btn btn-ghost vote-action is-picked" : "btn btn-primary vote-action",
-        chosen ? "Đã bình chọn" : state.votedGroupId ? "Đổi bình chọn" : "Bình chọn dự án này");
+        chosen ? "Đã bình chọn" : state.votedGroupId ? "Đổi lựa chọn" : state.round === "final" ? "Bình chọn nhóm này" : "Bình chọn dự án này");
       pick.type = "button";
       pick.disabled = busy || !state.open || chosen;
       pick.setAttribute("aria-label", chosen ? `Đã bình chọn cho ${group.name}` : `${state.votedGroupId ? "Đổi bình chọn sang" : "Bình chọn"} ${group.name}`);
@@ -113,18 +140,24 @@ export function startStudentVoting(me) {
 
   async function submitVote(groupId, groupName) {
     const target = groups.find(group => group.id === groupId);
-    if (busy || !state?.open || !state?.classId || groupClass(target) !== state.classId || groupId === state.myGroupId) return;
+    const finalRound = state?.round === "final";
+    const ownGroups = new Set(state?.myGroupIds || [state?.myGroupId].filter(Boolean));
+    if (busy || !state?.open || !target || (!finalRound && (!state?.classId || groupClass(target) !== state.classId)) || ownGroups.has(groupId)) return;
     busy = true;
     $("voteFeedback").textContent = "Đang lưu bình chọn…";
     render();
     try {
-      await castProjectVote(groupId);
-      $("voteFeedback").textContent = `Đã ghi nhận bình chọn cho ${groupName}.`;
+      await castProjectVote(groupId, state.round);
+      $("voteFeedback").textContent = `Đã ghi nhận phiếu vòng ${roundName()} cho ${groupName}. Hoàn tất khảo sát ngắn bên dưới.`;
       await refreshState();
+      if (state?.surveyRequired) {
+        $("courseSurvey").scrollIntoView({ behavior: "smooth", block: "start" });
+        $("courseSurveyTitle").focus({ preventScroll: true });
+      }
     } catch (error) {
       console.error("Could not submit project vote", error);
       $("voteFeedback").textContent = error?.code === "failed-precondition"
-        ? "Chỉ có thể bình chọn dự án cùng lớp của bạn khi phiên bình chọn đang mở."
+        ? "Phiên bình chọn đã thay đổi hoặc lựa chọn không còn hợp lệ. Trạng thái mới nhất đã được tải lại."
         : error?.code === "permission-denied"
           ? "Bạn không có quyền gửi bình chọn. Trạng thái mới nhất đã được tải lại."
           : "Chưa gửi được bình chọn. Vui lòng thử lại.";
@@ -136,13 +169,13 @@ export function startStudentVoting(me) {
   }
 
   async function removeVote() {
-    if (busy || !state?.open || !state?.votedGroupId) return;
+    if (busy || state?.surveyRequired || !state?.open || !state?.votedGroupId) return;
     busy = true;
     $("voteFeedback").textContent = "Đang bỏ bình chọn…";
     render();
     try {
-      await clearProjectVote();
-      $("voteFeedback").textContent = "Đã bỏ bình chọn. Bạn có thể chọn lại một dự án trong lớp mình.";
+      await clearProjectVote(state.round);
+      $("voteFeedback").textContent = `Đã bỏ phiếu vòng ${roundName()}. Bạn có thể chọn lại một nhóm phù hợp.`;
       await refreshState();
     } catch (error) {
       console.error("Could not clear project vote", error);
@@ -156,8 +189,58 @@ export function startStudentVoting(me) {
     }
   }
 
+  async function submitSurvey(event) {
+    event.preventDefault();
+    if (busy || !state?.surveyRequired) return;
+    const form = $("courseSurveyForm"), errorEl = $("courseSurveyErr");
+    errorEl.textContent = "";
+    const names = ["content", "teaching", "practice", "overall"];
+    const missing = names.filter(name => !form.querySelector(`[name="${name}"]:checked`));
+    form.querySelectorAll(".course-survey-question").forEach(fieldset => fieldset.classList.remove("is-missing"));
+    if (missing.length) {
+      missing.forEach(name => form.querySelector(`[name="${name}"]`)?.closest(".course-survey-question")?.classList.add("is-missing"));
+      errorEl.textContent = "Hãy chọn mức đánh giá cho cả 4 câu hỏi để gửi khảo sát.";
+      form.querySelector(`[name="${missing[0]}"]`)?.focus();
+      return;
+    }
+    const ratings = Object.fromEntries(names.map(name => [name, Number(form.querySelector(`[name="${name}"]:checked`).value)]));
+    const mostUseful = form.elements.namedItem("mostUseful").value.trim();
+    const improvement = form.elements.namedItem("improvement").value.trim();
+    const comment = $("courseSurveyComment").value.trim();
+    if (comment.length > 1200) {
+      errorEl.textContent = "Góp ý tối đa 1.200 ký tự.";
+      $("courseSurveyComment").focus();
+      return;
+    }
+
+    busy = true;
+    $("courseSurveySubmit").disabled = true;
+    form.setAttribute("aria-busy", "true");
+    try {
+      await submitCourseSurvey({ ratings, mostUseful, improvement, comment });
+      state = { ...state, surveyCompleted: true, surveyRequired: false };
+      $("voteFeedback").textContent = "Cảm ơn bạn đã góp ý cho Learn Harness.";
+      render();
+      await refreshState();
+    } catch (error) {
+      console.error("Could not submit course survey", error);
+      errorEl.textContent = error?.code === "invalid-argument"
+        ? error.message || "Câu trả lời chưa hợp lệ. Vui lòng kiểm tra lại."
+        : error?.code === "permission-denied"
+          ? "Không thể xác nhận khảo sát cho tài khoản này. Vui lòng tải lại trang."
+          : "Chưa gửi được khảo sát. Câu trả lời của bạn vẫn được giữ lại, hãy thử lại.";
+    } finally {
+      busy = false;
+      form.removeAttribute("aria-busy");
+      render();
+    }
+  }
+
   const poll = setInterval(() => { if (!document.hidden) refreshState(); }, 30000);
   $("voteClear").addEventListener("click", removeVote);
+  $("courseSurveyForm").addEventListener("submit", submitSurvey);
+  $("courseSurveyForm").querySelectorAll('input[type="radio"]').forEach(input => input.addEventListener("change", () => input.closest(".course-survey-question")?.classList.remove("is-missing")));
+  $("courseSurveyForm").querySelectorAll('[name="mostUseful"], [name="improvement"]').forEach(input => input.addEventListener("input", () => input.closest(".course-survey-comment")?.classList.remove("is-missing")));
   refreshState();
   render();
   return () => {
@@ -166,5 +249,6 @@ export function startStudentVoting(me) {
     stopGroups();
     stopTopics();
     $("voteClear").removeEventListener("click", removeVote);
+    $("courseSurveyForm").removeEventListener("submit", submitSurvey);
   };
 }

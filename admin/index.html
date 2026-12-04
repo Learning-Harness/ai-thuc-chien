@@ -334,9 +334,12 @@
       <div class="seg vote-tabs" id="voteTabs" role="tablist" aria-label="Bình chọn dự án">
         <button class="seg-btn" type="button" role="tab" id="voteTabResults" aria-controls="voteResultsPanel" aria-selected="true" aria-pressed="true" data-vote-tab="results">Kết quả</button>
         <button class="seg-btn" type="button" role="tab" id="voteTabConfig" aria-controls="voteConfigPanel" aria-selected="false" aria-pressed="false" data-vote-tab="config" tabindex="-1">Cài đặt</button>
+        <button class="seg-btn" type="button" role="tab" id="voteTabFinal" aria-controls="voteFinalPanel" aria-selected="false" aria-pressed="false" data-vote-tab="final" tabindex="-1">Chung kết</button>
+        <button class="seg-btn" type="button" role="tab" id="voteTabSurvey" aria-controls="voteSurveyPanel" aria-selected="false" aria-pressed="false" data-vote-tab="survey" tabindex="-1">Khảo sát khóa học</button>
       </div>
       <section class="vote-tab-panel" id="voteResultsPanel" role="tabpanel" aria-labelledby="voteTabResults" tabindex="0">
         <section class="vote-stats" id="voteStats" aria-label="Thống kê bình chọn"></section>
+        <div class="vote-round-row"><span class="muted">Bảng kết quả</span><div class="seg" id="voteRoundFilters" role="group" aria-label="Chọn vòng bình chọn"></div></div>
         <div class="vote-filter-bar">
           <span class="muted">Lọc theo lớp</span>
           <div class="seg" id="voteClassFilters" role="group" aria-label="Lọc dự án theo lớp"></div>
@@ -372,6 +375,54 @@
           <div class="vote-config-actions"><button class="btn btn-primary" id="voteConfigSave" type="submit">Lưu cài đặt</button></div>
         </form>
       </section>
+      </section>
+      <section class="vote-tab-panel" id="voteFinalPanel" role="tabpanel" aria-labelledby="voteTabFinal" tabindex="0" hidden>
+        <section class="vote-config card vote-final-config" aria-labelledby="voteFinalTitle">
+          <div class="vote-config-head">
+            <div><p class="eyebrow">VÒNG BÌNH CHỌN RIÊNG</p><h2 id="voteFinalTitle">Thiết lập vòng chung kết</h2><p class="muted">Chọn các nhóm vào chung kết và đặt lịch bình chọn riêng. Phiếu sơ loại vẫn được giữ nguyên.</p></div>
+            <span class="status-pill" id="voteFinalStatus">Đang tải…</span>
+          </div>
+          <form id="voteFinalForm">
+            <label class="cfg-toggle">
+              <input type="checkbox" name="finalEnabled" role="switch" id="voteFinalEnabled">
+              <span class="cfg-toggle-ui" aria-hidden="true"></span>
+              <span class="cfg-toggle-text"><b>Mở vòng chung kết</b><small>Chỉ sinh viên cùng lớp của nhóm được bình chọn; mỗi sinh viên có một phiếu riêng ở vòng này.</small></span>
+            </label>
+            <div class="form-grid vote-time-grid vote-final-time">
+              <label class="fld">Bắt đầu chung kết <input type="datetime-local" id="voteFinalStartAt" required></label>
+              <label class="fld">Kết thúc chung kết <input type="datetime-local" id="voteFinalEndAt" required></label>
+            </div>
+            <div class="vote-final-pick-head"><div><h3>Nhóm vào chung kết</h3><p class="muted">Có thể chọn nhiều nhóm, theo từng lớp.</p></div><span class="vote-final-count" id="voteFinalistCount">0 nhóm</span></div>
+            <div class="seg vote-final-class-filters" id="voteFinalClassFilters" role="group" aria-label="Lọc nhóm theo lớp"></div>
+            <div class="vote-finalist-grid" id="voteFinalistGrid" role="group" aria-label="Chọn nhóm vào vòng chung kết"></div>
+            <p class="err" id="voteFinalErr" role="alert"></p>
+            <div class="vote-config-actions"><button class="btn btn-primary" id="voteFinalSave" type="submit">Lưu vòng chung kết</button></div>
+          </form>
+        </section>
+      </section>
+      <section class="vote-tab-panel" id="voteSurveyPanel" role="tabpanel" aria-labelledby="voteTabSurvey" tabindex="0" hidden>
+        <section class="vote-survey-report card" aria-labelledby="voteSurveyTitle">
+          <header class="vote-survey-report-head">
+            <div>
+              <p class="eyebrow">PHẢN HỒI SINH VIÊN</p>
+              <h2 id="voteSurveyTitle">Khảo sát khóa học Learn Harness</h2>
+              <p class="muted">Điểm đánh giá được tổng hợp; phần góp ý không hiển thị thông tin tài khoản.</p>
+            </div>
+            <div class="vote-survey-report-actions">
+              <span class="vote-final-count" id="voteSurveyCount">Đang tải…</span>
+              <button class="btn btn-ghost btn-sm" id="voteSurveyExport" type="button" disabled>Xuất CSV</button>
+              <button class="btn btn-ghost btn-sm" id="voteSurveyRefresh" type="button">Làm mới</button>
+            </div>
+          </header>
+          <p class="err" id="voteSurveyErr" role="alert"></p>
+          <p class="vote-survey-empty" id="voteSurveyEmpty" hidden>Chưa có phản hồi khảo sát.</p>
+          <div class="vote-survey-averages" id="voteSurveyAverages" aria-label="Điểm trung bình theo tiêu chí"></div>
+          <section class="vote-survey-comments" aria-labelledby="voteSurveyCommentsTitle">
+            <div class="vote-table-head"><div><h3 id="voteSurveyCommentsTitle">Câu trả lời dạng văn bản</h3><p class="muted" id="voteSurveyCommentMeta">Các câu trả lời không kèm tên hoặc email.</p></div></div>
+            <ul class="vote-survey-comment-list" id="voteSurveyComments" aria-live="polite"></ul>
+            <p class="vote-survey-empty" id="voteSurveyNoComments" hidden>Chưa có câu trả lời dạng văn bản.</p>
+          </section>
+        </section>
       </section>
     </div>
 

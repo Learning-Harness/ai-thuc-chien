@@ -573,7 +573,7 @@ function renderMine(g) {
   const state = el("span", `mine-state ${ok ? "is-ok" : "is-low"}`, ok ? (size >= GROUP_MAX ? "Đã đủ 6 người" : "Đủ người") : `Cần thêm ${GROUP_MIN - size} người`);
   stats.append(
     stat("Sĩ số", [big, bar], "is-size"),
-    stat("Lượt bình chọn", [voteCount]),
+    stat("Tổng lượt bình chọn", [voteCount]),
     stat("Trưởng nhóm", [leadBox]),
     stat("Trạng thái", [state, el("small", "mine-stat-note", ok ? `Tối đa ${GROUP_MAX} người` : `Nhóm cần ít nhất ${GROUP_MIN} người`)]),
   );

@@ -11,6 +11,8 @@ const invalid = message => new ApiError("invalid-argument", message);
 
 const MAX_DOC_BYTES = 1_000_000;
 const MAX_OPS = 500;
+const SURVEY_RATING_KEYS = ["content", "teaching", "practice", "overall"];
+const cleanSurveyComment = value => String(value ?? "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "").trim();
 
 export function parsePath(path) {
   if (typeof path !== "string") throw invalid("path must be a string");
@@ -175,34 +177,53 @@ export function createCore(store, { now = () => Date.now() } = {}) {
     return { ok: true, changes };
   }
 
-  function castVote(auth, { groupId }) {
+  function castVote(auth, { groupId, round = "preliminary" }) {
     if (!auth?.emailVerified || typeof auth.email !== "string") throw new ApiError("permission-denied");
     const email = auth.email.toLowerCase(), student = store.get("students", email);
     if (!student) throw new ApiError("permission-denied");
     const time = now(), config = store.get("voteConfig", "config") || {};
-    if (config.enabled !== true || !Number.isFinite(config.startAt) || !Number.isFinite(config.endAt) || time < config.startAt || time >= config.endAt)
+    const final = config.final || {};
+    const finalSelected = final.enabled === true && Array.isArray(final.groupIds) && final.groupIds.length > 0;
+    const activeRound = finalSelected && Number.isFinite(final.startAt) && Number.isFinite(final.endAt)
+      && (time >= final.startAt || (Number.isFinite(config.endAt) && time >= config.endAt)) ? "final" : "preliminary";
+    if (round !== activeRound) throw new ApiError("failed-precondition", "Vòng bình chọn đã thay đổi. Hãy tải lại trang.");
+    const roundConfig = round === "final" ? final : config;
+    if (roundConfig.enabled !== true || !Number.isFinite(roundConfig.startAt) || !Number.isFinite(roundConfig.endAt) || time < roundConfig.startAt || time >= roundConfig.endAt)
       throw new ApiError("failed-precondition", "Bình chọn hiện không mở.");
     const group = store.get("groups", groupId);
     if (!group) throw new ApiError("not-found", "Không tìm thấy nhóm.");
-    if (groupClass(group) !== student.classId) throw new ApiError("failed-precondition", "Bạn chỉ có thể bình chọn dự án cùng lớp.");
+    if (round !== "final" && groupClass(group) !== student.classId) throw new ApiError("failed-precondition", "Vòng sơ loại chỉ cho phép bình chọn dự án cùng lớp.");
+    if (round === "final" && !final.groupIds.includes(groupId)) throw new ApiError("failed-precondition", "Nhóm này không vào vòng chung kết.");
     const voterKey = memberKey(email);
     if (group.members?.[voterKey]) throw new ApiError("failed-precondition", "Bạn không thể bình chọn nhóm của mình.");
-    const id = voterKey, old = store.get("votes", id);
-    const data = { groupId, updatedAt: { __ts: time } };
+    const id = voterKey, old = store.get("votes", id) || {};
+    const field = round === "final" ? "finalGroupId" : "groupId";
+    const data = { ...old, [field]: groupId, updatedAt: { __ts: time } };
     store.commit([{ col: "votes", id, data }]);
-    return { ok: true, changed: old?.groupId !== groupId, changes: [{ col: "votes", id, data }] };
+    return { ok: true, changed: old[field] !== groupId, changes: [{ col: "votes", id, data }] };
   }
 
-  function clearVote(auth) {
+  function clearVote(auth, { round = "preliminary" } = {}) {
     if (!auth?.emailVerified || typeof auth.email !== "string") throw new ApiError("permission-denied");
     const email = auth.email.toLowerCase(), student = store.get("students", email);
     if (!student) throw new ApiError("permission-denied");
     const time = now(), config = store.get("voteConfig", "config") || {};
-    if (config.enabled !== true || !Number.isFinite(config.startAt) || !Number.isFinite(config.endAt) || time < config.startAt || time >= config.endAt)
+    const final = config.final || {};
+    const finalSelected = final.enabled === true && Array.isArray(final.groupIds) && final.groupIds.length > 0;
+    const activeRound = finalSelected && Number.isFinite(final.startAt) && Number.isFinite(final.endAt)
+      && (time >= final.startAt || (Number.isFinite(config.endAt) && time >= config.endAt)) ? "final" : "preliminary";
+    const roundConfig = round === "final" ? final : config;
+    if (!['preliminary', 'final'].includes(round) || round !== activeRound || roundConfig.enabled !== true || !Number.isFinite(roundConfig.startAt) || !Number.isFinite(roundConfig.endAt) || time < roundConfig.startAt || time >= roundConfig.endAt)
       throw new ApiError("failed-precondition", "Bình chọn hiện không mở.");
     const id = memberKey(email);
-    if (!store.get("votes", id)) return { ok: true, removed: false, changes: [] };
-    const changes = [{ col: "votes", id, data: null }];
+    const old = store.get("votes", id);
+    const field = round === "final" ? "finalGroupId" : "groupId";
+    if (!old?.[field]) return { ok: true, removed: false, changes: [] };
+    if ((old.groupId || old.finalGroupId) && !store.get("courseSurveyResponses", id))
+      throw new ApiError("failed-precondition", "Hãy hoàn thành khảo sát sau bình chọn trước khi bỏ phiếu.");
+    const next = { ...old, updatedAt: { __ts: time } };
+    delete next[field];
+    const changes = [{ col: "votes", id, data: next.groupId || next.finalGroupId ? next : null }];
     store.commit(changes);
     return { ok: true, removed: true, changes };
   }
@@ -213,22 +234,89 @@ export function createCore(store, { now = () => Date.now() } = {}) {
     if (!student) throw deny();
     const config = store.get("voteConfig", "config") || {};
     const time = now();
-    const open = config.enabled === true && Number.isFinite(config.startAt) && Number.isFinite(config.endAt) && time >= config.startAt && time < config.endAt;
+    const final = config.final || {};
+    const finalSelected = final.enabled === true && Array.isArray(final.groupIds) && final.groupIds.length > 0;
+    const round = finalSelected && Number.isFinite(final.startAt) && Number.isFinite(final.endAt)
+      && (time >= final.startAt || (Number.isFinite(config.endAt) && time >= config.endAt)) ? "final" : "preliminary";
+    const roundConfig = round === "final" ? final : config;
+    const roundStatus = roundConfig.enabled !== true || !Number.isFinite(roundConfig.startAt) || !Number.isFinite(roundConfig.endAt)
+      ? "disabled" : time < roundConfig.startAt ? "upcoming" : time >= roundConfig.endAt ? "ended" : "open";
+    const open = roundStatus === "open";
     const vote = store.get("votes", memberKey(auth.email));
     const myGroupIds = store.all("groups").filter(([, g]) => g.members?.[memberKey(auth.email)]).map(([id]) => id);
     const myGroupId = myGroupIds[0] ?? null;
-    const myGroupVoteCount = myGroupId ? store.all("votes").filter(([, item]) => item.groupId === myGroupId).length : 0;
-    return { config: { enabled: config.enabled === true, startAt: config.startAt ?? null, endAt: config.endAt ?? null }, open, classId: student.classId ?? null, myGroupId, myGroupIds, myGroupVoteCount, votedGroupId: vote?.groupId ?? null };
+    const myGroupVoteCount = myGroupId ? store.all("votes").reduce((count, [, item]) => count + Number(item.groupId === myGroupId) + Number(item.finalGroupId === myGroupId), 0) : 0;
+    const voteField = round === "final" ? "finalGroupId" : "groupId";
+    const surveyCompleted = Boolean(store.get("courseSurveyResponses", memberKey(auth.email)));
+    const hasVoted = Boolean(vote?.groupId || vote?.finalGroupId);
+    return { config: { enabled: config.enabled === true, startAt: config.startAt ?? null, endAt: config.endAt ?? null, final: { enabled: final.enabled === true, startAt: final.startAt ?? null, endAt: final.endAt ?? null, groupIds: Array.isArray(final.groupIds) ? final.groupIds : [] } }, round, roundStatus, open, classId: student.classId ?? null, myGroupId, myGroupIds, myGroupVoteCount, finalGroupIds: Array.isArray(final.groupIds) ? final.groupIds : [], myVoteByRound: { preliminary: vote?.groupId ?? null, final: vote?.finalGroupId ?? null }, votedGroupId: vote?.[voteField] ?? null, surveyCompleted, surveyRequired: hasVoted && !surveyCompleted };
   }
 
-  function votingResults(auth) {
+  function submitCourseSurvey(auth, { ratings, mostUseful = "", improvement = "", comment = "" } = {}) {
+    if (auth?.emailVerified !== true || typeof auth.email !== "string") throw new ApiError("permission-denied");
+    const email = auth.email.toLowerCase();
+    if (!store.get("students", email)) throw new ApiError("permission-denied");
+    const voterKey = memberKey(email);
+    if (store.get("courseSurveyResponses", voterKey)) return { ok: true, alreadySubmitted: true };
+    const vote = store.get("votes", voterKey);
+    if (!vote?.groupId && !vote?.finalGroupId) throw new ApiError("failed-precondition", "Bạn cần bình chọn trước khi gửi khảo sát.");
+    if (!ratings || typeof ratings !== "object" || Array.isArray(ratings)
+      || SURVEY_RATING_KEYS.some(key => !Number.isInteger(ratings[key]) || ratings[key] < 1 || ratings[key] > 5))
+      throw invalid("Hãy đánh giá đủ bốn tiêu chí theo thang điểm 1–5.");
+    if (typeof mostUseful !== "string" || typeof improvement !== "string" || typeof comment !== "string") throw invalid("Câu trả lời phải là văn bản.");
+    const safeMostUseful = cleanSurveyComment(mostUseful);
+    const safeImprovement = cleanSurveyComment(improvement);
+    const safeComment = cleanSurveyComment(comment);
+    if ([...safeMostUseful].length > 300) throw invalid("Câu trả lời về nội dung hữu ích tối đa 300 ký tự.");
+    if ([...safeImprovement].length > 1000) throw invalid("Đề xuất cải thiện tối đa 1000 ký tự.");
+    if ([...safeComment].length > 1200) throw invalid("Góp ý tối đa 1200 ký tự.");
+    const data = {
+      ratings: Object.fromEntries(SURVEY_RATING_KEYS.map(key => [key, ratings[key]])),
+      mostUseful: safeMostUseful,
+      improvement: safeImprovement,
+      comment: safeComment,
+      submittedAt: { __ts: now() },
+    };
+    store.commit([{ col: "courseSurveyResponses", id: voterKey, data }]);
+    return { ok: true, alreadySubmitted: false };
+  }
+
+  function courseSurveyResults(auth) {
     const email = String(auth?.email || "").toLowerCase(), teachers = store.get("attendance", "teachers") || {};
     if (auth?.emailVerified !== true || (!OWNERS.includes(email) && !(teachers.admins || []).map(x => String(x).toLowerCase()).includes(email))) throw deny();
+    const responses = store.all("courseSurveyResponses").map(([, response]) => ({
+      ratings: Object.fromEntries(SURVEY_RATING_KEYS.map(key => [key, response.ratings?.[key]])),
+      mostUseful: cleanSurveyComment(response.mostUseful),
+      improvement: cleanSurveyComment(response.improvement),
+      comment: cleanSurveyComment(response.comment),
+    }));
+    const averages = Object.fromEntries(SURVEY_RATING_KEYS.map(key => {
+      const values = responses.map(response => response.ratings[key]).filter(value => Number.isInteger(value) && value >= 1 && value <= 5);
+      return [key, values.length ? Number((values.reduce((sum, value) => sum + value, 0) / values.length).toFixed(1)) : null];
+    }));
+    const distributions = Object.fromEntries(SURVEY_RATING_KEYS.map(key => [key,
+      Object.fromEntries([1, 2, 3, 4, 5].map(score => [score, responses.filter(response => response.ratings[key] === score).length]))
+    ]));
+    return {
+      count: responses.length,
+      averages,
+      distributions,
+      comments: responses.map(response => response.comment).filter(Boolean),
+      responses,
+    };
+  }
+
+  function votingResults(auth, { round = "preliminary" } = {}) {
+    const email = String(auth?.email || "").toLowerCase(), teachers = store.get("attendance", "teachers") || {};
+    if (auth?.emailVerified !== true || (!OWNERS.includes(email) && !(teachers.admins || []).map(x => String(x).toLowerCase()).includes(email))) throw deny();
+    const config = store.get("voteConfig", "config") || {};
+    const finalists = Array.isArray(config.final?.groupIds) ? config.final.groupIds : [];
+    const field = round === "final" ? "finalGroupId" : "groupId";
     const counts = new Map();
-    for (const [, vote] of store.all("votes")) counts.set(vote.groupId, (counts.get(vote.groupId) || 0) + 1);
-    const projects = store.all("groups").map(([id, g]) => ({ id, name: g.name || "Nhóm chưa đặt tên", topicId: g.topicId || null, classId: g.classId || null, memberCount: Object.values(g.members || {}).filter(Boolean).length, votes: counts.get(id) || 0 }));
+    for (const [, vote] of store.all("votes")) if (vote[field]) counts.set(vote[field], (counts.get(vote[field]) || 0) + 1);
+    const projects = store.all("groups").filter(([id]) => round !== "final" || finalists.includes(id)).map(([id, g]) => ({ id, name: g.name || "Nhóm chưa đặt tên", topicId: g.topicId || null, classId: g.classId || null, memberCount: Object.values(g.members || {}).filter(Boolean).length, votes: counts.get(id) || 0 }));
     projects.sort((a, b) => b.votes - a.votes || a.name.localeCompare(b.name, "vi", { numeric: true }));
-    return { projects, totalVotes: [...counts.values()].reduce((n, x) => n + x, 0), config: store.get("voteConfig", "config") || {} };
+    return { round: round === "final" ? "final" : "preliminary", projects, totalVotes: projects.reduce((sum, project) => sum + project.votes, 0), config };
   }
 
   // Sinh viên tìm bạn để thêm vào nhóm (theo tên, MSSV hoặc email). Sinh viên không đọc được danh sách students,
@@ -260,5 +348,5 @@ export function createCore(store, { now = () => Date.now() } = {}) {
     return { results: hits.slice(0, 8).map(({ rank, ...h }) => h) };
   }
 
-  return { getDoc, query, write, rotateQr, createSession, searchStudents, castVote, clearVote, votingState, votingResults };
+  return { getDoc, query, write, rotateQr, createSession, searchStudents, castVote, clearVote, votingState, votingResults, submitCourseSurvey, courseSurveyResults };
 }
