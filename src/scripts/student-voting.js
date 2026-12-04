@@ -1,5 +1,5 @@
 // Tab bình chọn dự án trên /lich. Quyền ghi và giới hạn phiếu do backend kiểm tra.
-import { watchCollection, getVotingState, castProjectVote, clearProjectVote, submitCourseSurvey } from "../lib/firebase.js";
+import { watchCollection, getVotingState, getVotingLeaderboard, castProjectVote, clearProjectVote, submitCourseSurvey } from "../lib/firebase.js";
 import { groupClass, groupMembers, topicLabel } from "../lib/groups.js";
 import { CLASSES } from "./course.js";
 
@@ -14,12 +14,67 @@ const el = (tag, cls, text) => {
 export function startStudentVoting(me) {
   if (!me?.email) return () => {};
   let groups = [], topics = [], state = null, busy = false, ended = false;
+  let leaderboardData = null, leaderboardLoading = false;
   let groupError = "", topicError = "", refreshToken = 0;
   const stopGroups = watchCollection("groups", rows => { groups = rows; groupError = ""; render(); }, error => { groupError = error; render(); });
   const stopTopics = watchCollection("topics", rows => { topics = rows; topicError = ""; render(); }, error => { topicError = error; render(); });
 
   const topicOf = id => topics.find(topic => topic.id === id);
   const selectedGroup = () => groups.find(group => group.id === state?.votedGroupId);
+  const publishLeaderboardAvailability = enabled => window.dispatchEvent(new CustomEvent("student-leaderboard-availability", { detail: { enabled } }));
+  const renderLeaderboard = () => {
+    const projects = [...(leaderboardData?.projects || [])]
+      .sort((a, b) => Number(b.votes || 0) - Number(a.votes || 0) || String(a.name || "").localeCompare(String(b.name || ""), "vi", { numeric: true }))
+      .slice(0, 10);
+    const round = leaderboardData?.round === "final" ? "final" : "preliminary";
+    $("leaderboardRoundLabel").textContent = round === "final" ? "XẾP HẠNG · CHUNG KẾT" : "XẾP HẠNG · SƠ LOẠI";
+    $("leaderboardDescription").textContent = round === "final"
+      ? "Thứ hạng các nhóm vào chung kết theo tổng số phiếu đã nhận."
+      : "Thứ hạng dự án theo tổng số phiếu đã nhận trong vòng sơ loại.";
+    $("leaderboardState").textContent = leaderboardLoading && !leaderboardData
+      ? "Đang tải bảng xếp hạng…"
+      : `${round === "final" ? "Chung kết" : "Sơ loại"} · ${Number(leaderboardData?.totalVotes || 0).toLocaleString("vi-VN")} lượt bình chọn`;
+    $("leaderboardRefresh").disabled = leaderboardLoading;
+    $("leaderboardTableWrap").hidden = projects.length === 0;
+    $("leaderboardEmpty").hidden = projects.length > 0 || leaderboardLoading;
+    $("leaderboardRows").replaceChildren(...projects.map((project, index) => {
+      const row = el("tr", index < 3 ? `leaderboard-row rank-${index + 1}` : "leaderboard-row");
+      const rank = el("td", "leaderboard-rank", String(index + 1));
+      const titleCell = el("td", "leaderboard-project-cell");
+      titleCell.append(el("strong", "", project.name || "Nhóm chưa đặt tên"));
+      const topic = topicOf(project.topicId);
+      if (topic?.name) titleCell.append(el("small", "leaderboard-topic", topic.name));
+      const classId = project.classId || groupClass(project);
+      row.append(
+        rank,
+        titleCell,
+        el("td", "", CLASSES[classId]?.short || classId || "—"),
+        el("td", "", Number(project.memberCount || 0).toLocaleString("vi-VN")),
+        el("td", "leaderboard-votes", Number(project.votes || 0).toLocaleString("vi-VN")),
+      );
+      return row;
+    }));
+  };
+  const refreshLeaderboard = async () => {
+    if (leaderboardLoading || state?.config?.leaderboardEnabled !== true) return;
+    leaderboardLoading = true;
+    $("leaderboardErr").textContent = "";
+    renderLeaderboard();
+    try {
+      leaderboardData = await getVotingLeaderboard();
+      if (ended) return;
+      renderLeaderboard();
+    } catch (error) {
+      if (ended) return;
+      console.error("Could not load voting leaderboard", error);
+      $("leaderboardErr").textContent = error?.code === "failed-precondition"
+        ? "Bảng xếp hạng hiện đã được tắt."
+        : "Chưa tải được bảng xếp hạng. Vui lòng thử lại.";
+    } finally {
+      leaderboardLoading = false;
+      if (!ended) renderLeaderboard();
+    }
+  };
   const roundName = () => state?.round === "final" ? "chung kết" : "sơ loại";
   const updateRoundHeader = () => {
     const final = state?.round === "final";
@@ -128,7 +183,11 @@ export function startStudentVoting(me) {
       const next = await getVotingState();
       if (ended || token !== refreshToken) return;
       state = next;
+      const leaderboardEnabled = next.config?.leaderboardEnabled === true;
+      publishLeaderboardAvailability(leaderboardEnabled);
+      if (!leaderboardEnabled) leaderboardData = null;
       render();
+      if (leaderboardEnabled && location.hash === "#xep-hang") void refreshLeaderboard();
     } catch (error) {
       if (ended || token !== refreshToken) return;
       console.error("Could not load voting state", error);
@@ -237,10 +296,15 @@ export function startStudentVoting(me) {
   }
 
   const poll = setInterval(() => { if (!document.hidden) refreshState(); }, 30000);
+  const onLeaderboardTabClick = () => { void refreshLeaderboard(); };
+  const onLeaderboardHashChange = () => { if (location.hash === "#xep-hang") void refreshLeaderboard(); };
   $("voteClear").addEventListener("click", removeVote);
   $("courseSurveyForm").addEventListener("submit", submitSurvey);
   $("courseSurveyForm").querySelectorAll('input[type="radio"]').forEach(input => input.addEventListener("change", () => input.closest(".course-survey-question")?.classList.remove("is-missing")));
   $("courseSurveyForm").querySelectorAll('[name="mostUseful"], [name="improvement"]').forEach(input => input.addEventListener("input", () => input.closest(".course-survey-comment")?.classList.remove("is-missing")));
+  $("tabBtnXepHang").addEventListener("click", onLeaderboardTabClick);
+  $("leaderboardRefresh").addEventListener("click", onLeaderboardTabClick);
+  window.addEventListener("hashchange", onLeaderboardHashChange);
   refreshState();
   render();
   return () => {
@@ -250,5 +314,8 @@ export function startStudentVoting(me) {
     stopTopics();
     $("voteClear").removeEventListener("click", removeVote);
     $("courseSurveyForm").removeEventListener("submit", submitSurvey);
+    $("tabBtnXepHang").removeEventListener("click", onLeaderboardTabClick);
+    $("leaderboardRefresh").removeEventListener("click", onLeaderboardTabClick);
+    window.removeEventListener("hashchange", onLeaderboardHashChange);
   };
 }

@@ -198,5 +198,6 @@ export const getVotingState = () => call("/api/voting-state", {});
 export const castProjectVote = (groupId, round = "preliminary") => call("/api/cast-vote", { groupId, round });
 export const clearProjectVote = (round = "preliminary") => call("/api/clear-vote", { round });
 export const getVotingResults = (round = "preliminary") => call("/api/voting-results", { round });
+export const getVotingLeaderboard = () => call("/api/voting-leaderboard", {});
 export const submitCourseSurvey = payload => call("/api/submit-course-survey", payload);
 export const getCourseSurveyResults = () => call("/api/course-survey-results", {});

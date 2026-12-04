@@ -58,10 +58,12 @@ function setIdentity(name, sid, email) {
 }
 
 // Hai tab trên header: Lịch học (lịch + điểm danh) và Nhóm. Tab đang mở giữ ở #lich / #nhom.
-const TABS = ["lich", "nhom", "binh-chon"];
-const panelOf = tab => $(({ nhom: "tabNhom", "binh-chon": "tabBinhChon" })[tab] || "tabLich");
+const TABS = ["lich", "nhom", "binh-chon", "xep-hang"];
+let leaderboardEnabled = null;
+const panelOf = tab => $(({ nhom: "tabNhom", "binh-chon": "tabBinhChon", "xep-hang": "tabXepHang" })[tab] || "tabLich");
 function showTab(tab, focus = false) {
   if (!TABS.includes(tab)) tab = "lich";
+  if (tab === "xep-hang" && leaderboardEnabled === false) tab = "binh-chon";
   document.querySelectorAll("#mainTabs [role=tab]").forEach(b => {
     const on = b.dataset.tab === tab;
     b.setAttribute("aria-selected", String(on));
@@ -71,14 +73,22 @@ function showTab(tab, focus = false) {
   TABS.forEach(t => { panelOf(t).hidden = t !== tab; });
   if (location.hash !== `#${tab}`) history.replaceState(null, "", `${location.pathname}${location.search}#${tab}`);
 }
+window.addEventListener("student-leaderboard-availability", event => {
+  leaderboardEnabled = event.detail?.enabled === true;
+  $("tabBtnXepHang").hidden = !leaderboardEnabled;
+  $("mainTabs").classList.toggle("has-leaderboard", leaderboardEnabled);
+  if (!leaderboardEnabled && location.hash === "#xep-hang") showTab("binh-chon");
+});
 document.querySelectorAll("#mainTabs [role=tab]").forEach(b => {
   b.addEventListener("click", () => { showTab(b.dataset.tab); scrollTo({ top: 0 }); });
   // Mũi tên trái/phải chuyển tab (mẫu tablist)
   b.addEventListener("keydown", e => {
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
     e.preventDefault();
-    const i = TABS.indexOf(b.dataset.tab);
-    showTab(TABS[(i + (e.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length], true);
+    const availableTabs = TABS.filter(tab => tab !== "xep-hang" || leaderboardEnabled !== false);
+    const i = availableTabs.indexOf(b.dataset.tab);
+    if (i < 0) return;
+    showTab(availableTabs[(i + (e.key === "ArrowRight" ? 1 : availableTabs.length - 1)) % availableTabs.length], true);
   });
 });
 addEventListener("hashchange", () => showTab(location.hash.slice(1)));

@@ -19,7 +19,8 @@ function addStyles() {
   const style = el("style");
   style.id = "adminVotingStyles";
   style.textContent = `
-    .vote-tabs { margin: 0 0 18px; }
+    .vote-tabs { display:flex; flex-wrap:nowrap; gap:6px; margin:0 0 18px; padding:0 0 6px; overflow-x:auto; overflow-y:hidden; overscroll-behavior-x:contain; scrollbar-width:thin; }
+    .vote-tabs .seg-btn { flex:none; min-height:36px; padding:7px 12px; white-space:nowrap; }
     .vote-tab-panel[hidden] { display: none; }
     #pBinhChon, #pBinhChon .vote-tab-panel { width:100%; max-width:none; min-width:0; }
     .vote-round-row { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; margin:-10px 0 16px; }
@@ -29,6 +30,7 @@ function addStyles() {
     .vote-config h2,.vote-table-head h2 { margin:0 0 4px; font-size:1.1rem; }
     .vote-config-head { margin-bottom:18px; }
     .vote-config .cfg-toggle { display:flex; align-items:center; gap:12px; padding:12px 14px; background:#FFF7F1; border-radius:14px; cursor:pointer; }
+    .vote-leaderboard-toggle { margin-top:10px; }
     .vote-config .cfg-toggle-text { display:grid; gap:2px; }
     .vote-config .cfg-toggle-text small { color:var(--muted); font-weight:400; }
     .vote-time-grid { margin:16px 0 8px; }
@@ -90,7 +92,7 @@ function addStyles() {
     .vote-survey-response-field + .vote-survey-response-field { margin-top:8px; }
     .vote-survey-response-field strong { color:var(--ink); }
     .vote-survey-empty { padding:20px; border:1px dashed var(--line); border-radius:14px; color:var(--muted); text-align:center; }
-    @media(max-width:650px) { .vote-tabs .seg-btn { flex:1; justify-content:center; } .vote-filter-bar { align-items:flex-start; flex-direction:column; gap:4px; } .vote-config { padding:17px 14px; } .vote-config-head { flex-direction:column; } .vote-stats { grid-template-columns:1fr 1fr; gap:8px; } .vote-stat { padding:13px; } .vote-stat strong { font-size:1.3rem; } .vote-time-grid { grid-template-columns:1fr; } .vote-table-head { align-items:flex-end; } .vote-final-pick-head { align-items:flex-start; } .vote-survey-report { padding:16px 14px; } .vote-survey-report-head { flex-direction:column; } .vote-survey-report-actions { justify-content:flex-start; } .vote-survey-averages { grid-template-columns:1fr; gap:8px; } .vote-survey-score { padding:13px; } }
+    @media(max-width:650px) { .vote-tabs .seg-btn { min-height:36px; padding:7px 11px; } .vote-filter-bar { align-items:flex-start; flex-direction:column; gap:4px; } .vote-config { padding:17px 14px; } .vote-config-head { flex-direction:column; } .vote-stats { grid-template-columns:1fr 1fr; gap:8px; } .vote-stat { padding:13px; } .vote-stat strong { font-size:1.3rem; } .vote-time-grid { grid-template-columns:1fr; } .vote-table-head { align-items:flex-end; } .vote-final-pick-head { align-items:flex-start; } .vote-survey-report { padding:16px 14px; } .vote-survey-report-head { flex-direction:column; } .vote-survey-report-actions { justify-content:flex-start; } .vote-survey-averages { grid-template-columns:1fr; gap:8px; } .vote-survey-score { padding:13px; } }
   `;
   document.head.append(style);
 }
@@ -395,6 +397,7 @@ export function startAdminVoting() {
       const config = await readDocument("voteConfig/config") || {};
       currentConfig = config;
       $("voteEnabled").checked = config.enabled === true;
+      $("voteLeaderboardEnabled").checked = config.leaderboardEnabled === true;
       $("voteStartAt").value = toLocalInput(msOf(config.startAt) || null);
       $("voteEndAt").value = toLocalInput(msOf(config.endAt) || null);
       const final = config.final || {};
@@ -454,7 +457,7 @@ export function startAdminVoting() {
       $("voteConfigErr").textContent = "Giờ kết thúc phải sau giờ bắt đầu.";
       return;
     }
-    const config = { ...currentConfig, enabled: $("voteEnabled").checked, startAt, endAt };
+    const config = { ...currentConfig, enabled: $("voteEnabled").checked, leaderboardEnabled: $("voteLeaderboardEnabled").checked, startAt, endAt };
     const button = $("voteConfigSave");
     button.disabled = true;
     try {

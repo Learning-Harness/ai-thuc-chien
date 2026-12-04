@@ -249,7 +249,38 @@ export function createCore(store, { now = () => Date.now() } = {}) {
     const voteField = round === "final" ? "finalGroupId" : "groupId";
     const surveyCompleted = Boolean(store.get("courseSurveyResponses", memberKey(auth.email)));
     const hasVoted = Boolean(vote?.groupId || vote?.finalGroupId);
-    return { config: { enabled: config.enabled === true, startAt: config.startAt ?? null, endAt: config.endAt ?? null, final: { enabled: final.enabled === true, startAt: final.startAt ?? null, endAt: final.endAt ?? null, groupIds: Array.isArray(final.groupIds) ? final.groupIds : [] } }, round, roundStatus, open, classId: student.classId ?? null, myGroupId, myGroupIds, myGroupVoteCount, finalGroupIds: Array.isArray(final.groupIds) ? final.groupIds : [], myVoteByRound: { preliminary: vote?.groupId ?? null, final: vote?.finalGroupId ?? null }, votedGroupId: vote?.[voteField] ?? null, surveyCompleted, surveyRequired: hasVoted && !surveyCompleted };
+    return { config: { enabled: config.enabled === true, startAt: config.startAt ?? null, endAt: config.endAt ?? null, leaderboardEnabled: config.leaderboardEnabled === true, final: { enabled: final.enabled === true, startAt: final.startAt ?? null, endAt: final.endAt ?? null, groupIds: Array.isArray(final.groupIds) ? final.groupIds : [] } }, round, roundStatus, open, classId: student.classId ?? null, myGroupId, myGroupIds, myGroupVoteCount, finalGroupIds: Array.isArray(final.groupIds) ? final.groupIds : [], myVoteByRound: { preliminary: vote?.groupId ?? null, final: vote?.finalGroupId ?? null }, votedGroupId: vote?.[voteField] ?? null, surveyCompleted, surveyRequired: hasVoted && !surveyCompleted };
+  }
+
+  function votingLeaderboard(auth) {
+    if (auth?.emailVerified !== true || typeof auth.email !== "string") throw deny();
+    const student = store.get("students", auth.email.toLowerCase());
+    if (!student) throw deny();
+    const config = store.get("voteConfig", "config") || {};
+    if (config.leaderboardEnabled !== true) throw new ApiError("failed-precondition", "Bảng xếp hạng bình chọn hiện đang tắt.");
+
+    const time = now(), final = config.final || {};
+    const finalSelected = final.enabled === true && Array.isArray(final.groupIds) && final.groupIds.length > 0;
+    const round = finalSelected && Number.isFinite(final.startAt) && Number.isFinite(final.endAt)
+      && (time >= final.startAt || (Number.isFinite(config.endAt) && time >= config.endAt)) ? "final" : "preliminary";
+    const finalists = Array.isArray(final.groupIds) ? final.groupIds : [];
+    const field = round === "final" ? "finalGroupId" : "groupId";
+    const counts = new Map();
+    for (const [, vote] of store.all("votes")) {
+      if (vote[field]) counts.set(vote[field], (counts.get(vote[field]) || 0) + 1);
+    }
+    const projects = store.all("groups")
+      .filter(([id]) => round !== "final" || finalists.includes(id))
+      .map(([id, group]) => ({
+        id,
+        name: group.name || "Nhóm chưa đặt tên",
+        topicId: group.topicId || null,
+        classId: group.classId || null,
+        memberCount: Object.values(group.members || {}).filter(Boolean).length,
+        votes: counts.get(id) || 0,
+      }));
+    projects.sort((a, b) => b.votes - a.votes || a.name.localeCompare(b.name, "vi", { numeric: true }));
+    return { enabled: true, round, projects, totalVotes: projects.reduce((sum, project) => sum + project.votes, 0) };
   }
 
   function submitCourseSurvey(auth, { ratings, mostUseful = "", improvement = "", comment = "" } = {}) {
@@ -348,5 +379,5 @@ export function createCore(store, { now = () => Date.now() } = {}) {
     return { results: hits.slice(0, 8).map(({ rank, ...h }) => h) };
   }
 
-  return { getDoc, query, write, rotateQr, createSession, searchStudents, castVote, clearVote, votingState, votingResults, submitCourseSurvey, courseSurveyResults };
+  return { getDoc, query, write, rotateQr, createSession, searchStudents, castVote, clearVote, votingState, votingLeaderboard, votingResults, submitCourseSurvey, courseSurveyResults };
 }

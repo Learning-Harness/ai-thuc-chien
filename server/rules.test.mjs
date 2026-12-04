@@ -72,6 +72,39 @@ test("bình chọn giới hạn trong lớp sinh viên; có thể bỏ phiếu k
   assert.equal(store.all("votes").length, 2);
 });
 
+test("sinh viên chỉ xem bảng xếp hạng khi admin bật; dữ liệu chỉ gồm tổng hợp theo nhóm", () => {
+  const { core, store } = setup();
+  store.commit([
+    { col: "voteConfig", id: "config", data: { enabled: true, startAt: NOW - 1_000, endAt: NOW + 60_000 } },
+    { col: "groups", id: "campus", data: { name: "Team Campus", classId: "harness", members: { a: true, b: true } } },
+    { col: "groups", id: "green", data: { name: "Team Green", classId: "modern", members: { c: true } } },
+    { col: "votes", id: "linh@example.test", data: { groupId: "campus" } },
+    { col: "votes", id: "binh@example.test", data: { groupId: "campus" } },
+    { col: "votes", id: "voter-3", data: { groupId: "green" } },
+  ]);
+
+  assert.equal(core.votingState(student).config.leaderboardEnabled, false);
+  assert.throws(() => core.votingLeaderboard(student), error => error.code === "failed-precondition");
+  denied(() => core.votingLeaderboard(stranger));
+
+  store.commit([{ col: "voteConfig", id: "config", data: { enabled: true, startAt: NOW - 1_000, endAt: NOW + 60_000, leaderboardEnabled: true } }]);
+  const preliminary = core.votingLeaderboard(student);
+  assert.equal(preliminary.round, "preliminary");
+  assert.equal(preliminary.totalVotes, 3);
+  assert.deepEqual(preliminary.projects.map(({ id, votes }) => [id, votes]), [["campus", 2], ["green", 1]]);
+  assert.deepEqual(Object.keys(preliminary.projects[0]).sort(), ["classId", "id", "memberCount", "name", "topicId", "votes"].sort());
+  assert.equal(JSON.stringify(preliminary).includes("linh@example.test"), false);
+  assert.equal(JSON.stringify(preliminary).includes("binh@example.test"), false);
+
+  store.commit([
+    { col: "voteConfig", id: "config", data: { enabled: false, startAt: NOW - 60_000, endAt: NOW - 1, leaderboardEnabled: true, final: { enabled: true, startAt: NOW - 1_000, endAt: NOW + 60_000, groupIds: ["green"] } } },
+    { col: "votes", id: "linh@example.test", data: { groupId: "campus", finalGroupId: "green" } },
+  ]);
+  const final = core.votingLeaderboard(student);
+  assert.equal(final.round, "final");
+  assert.deepEqual(final.projects.map(({ id, votes }) => [id, votes]), [["green", 1]]);
+});
+
 test("sinh viên quét đúng mã thì ghi được, sai/hết hạn thì bị chặn", () => {
   const { core, store } = setup();
   denied(() => core.write(student, [scan(student, { token: "tok_wrongwrongwrong" })]));

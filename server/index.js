@@ -172,6 +172,7 @@ const routes = {
   "POST /api/cast-vote": (b, a) => { const r = core.castVote(a, b); notify(r.changes); return { ok: r.ok, changed: r.changed }; },
   "POST /api/clear-vote": (b, a) => { const r = core.clearVote(a, b); notify(r.changes); return { ok: r.ok, removed: r.removed }; },
   "POST /api/voting-state": (_b, a) => core.votingState(a),
+  "POST /api/voting-leaderboard": (_b, a) => core.votingLeaderboard(a),
   "POST /api/voting-results": (b, a) => core.votingResults(a, b),
   "POST /api/submit-course-survey": (b, a) => core.submitCourseSurvey(a, b),
   "POST /api/course-survey-results": (_b, a) => core.courseSurveyResults(a),

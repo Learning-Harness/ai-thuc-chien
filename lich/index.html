@@ -25,6 +25,9 @@
       <button class="tab" type="button" role="tab" id="tabBtnBinhChon" data-tab="binh-chon" aria-controls="tabBinhChon">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3z"/></svg>Bình chọn
       </button>
+      <button class="tab" type="button" role="tab" id="tabBtnXepHang" data-tab="xep-hang" aria-controls="tabXepHang" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V10M10 19V5M16 19v-7M22 19V8"/><path d="M2 19h21"/></svg>Xếp hạng
+      </button>
     </nav>
     <!-- Hồ sơ góc phải: avatar, tên – MSSV, email; bấm mở menu Sửa thông tin / Đăng xuất -->
     <div class="who" id="who" hidden>
@@ -224,6 +227,29 @@
         <div class="vote-grid" id="voteProjects" aria-live="polite" aria-busy="true">
           <p class="vote-empty">Đang tải danh sách dự án…</p>
         </div>
+      </section>
+    </div>
+    <div class="tab-panel" id="tabXepHang" role="tabpanel" aria-labelledby="tabBtnXepHang" hidden>
+      <section class="leaderboard-page" aria-labelledby="leaderboardTitle">
+        <header class="leaderboard-head">
+          <div>
+            <p class="eyebrow" id="leaderboardRoundLabel">XẾP HẠNG BÌNH CHỌN</p>
+            <h1 id="leaderboardTitle">Những nhóm được yêu thích nhất</h1>
+            <p class="muted" id="leaderboardDescription">Theo dõi thứ hạng bình chọn của các nhóm.</p>
+          </div>
+          <div class="leaderboard-actions">
+            <p class="leaderboard-state" id="leaderboardState" role="status" aria-live="polite">Đang tải bảng xếp hạng…</p>
+            <button class="btn btn-ghost btn-sm" type="button" id="leaderboardRefresh">Làm mới</button>
+          </div>
+        </header>
+        <p class="err" id="leaderboardErr" role="alert"></p>
+        <div class="leaderboard-table-wrap table-wrap" id="leaderboardTableWrap" role="region" aria-label="Bảng xếp hạng các nhóm" tabindex="0" hidden>
+          <table class="leaderboard-table">
+            <thead><tr><th>Hạng</th><th>Nhóm / dự án</th><th>Lớp</th><th>Thành viên</th><th>Lượt chọn</th></tr></thead>
+            <tbody id="leaderboardRows"></tbody>
+          </table>
+        </div>
+        <p class="leaderboard-empty" id="leaderboardEmpty" role="status" hidden>Chưa có nhóm để hiển thị.</p>
       </section>
     </div>
     <p class="err" id="mainErr" role="alert"></p>
