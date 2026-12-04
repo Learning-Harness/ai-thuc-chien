@@ -289,8 +289,6 @@ export function createCore(store, { now = () => Date.now() } = {}) {
     if (!store.get("students", email)) throw new ApiError("permission-denied");
     const voterKey = memberKey(email);
     if (store.get("courseSurveyResponses", voterKey)) return { ok: true, alreadySubmitted: true };
-    const vote = store.get("votes", voterKey);
-    if (!vote?.groupId && !vote?.finalGroupId) throw new ApiError("failed-precondition", "Bạn cần bình chọn trước khi gửi khảo sát.");
     if (!ratings || typeof ratings !== "object" || Array.isArray(ratings)
       || SURVEY_RATING_KEYS.some(key => !Number.isInteger(ratings[key]) || ratings[key] < 1 || ratings[key] > 5))
       throw invalid("Hãy đánh giá đủ bốn tiêu chí theo thang điểm 1–5.");

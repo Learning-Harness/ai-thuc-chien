@@ -21,16 +21,14 @@ function showSurveyState(state) {
   setVisible("surveyLoading", false);
   setVisible("surveyLogin", false);
   setVisible("surveyContent", true);
-  for (const id of ["surveyFormPanel", "surveyDone", "surveyNeedsVote", "surveyDenied"]) setVisible(id, false);
+  for (const id of ["surveyFormPanel", "surveyDone", "surveyDenied"]) setVisible(id, false);
 
   if (state.surveyCompleted) {
     setVisible("surveyDone", true);
-  } else if (state.surveyRequired) {
+  } else {
     setVisible("surveyFormPanel", true);
     $("surveyAccount").textContent = `Đang đăng nhập: ${currentUser?.email || "tài khoản sinh viên"}`;
     $("courseSurveyTitle").focus({ preventScroll: true });
-  } else {
-    setVisible("surveyNeedsVote", true);
   }
 }
 
@@ -46,7 +44,7 @@ async function loadSurveyState() {
     setVisible("surveyLoading", false);
     setVisible("surveyLogin", false);
     setVisible("surveyContent", true);
-    for (const id of ["surveyFormPanel", "surveyDone", "surveyNeedsVote"]) setVisible(id, false);
+    for (const id of ["surveyFormPanel", "surveyDone"]) setVisible(id, false);
     setVisible("surveyDenied", true);
     showError("surveyError", error?.code === "permission-denied"
       ? "Tài khoản này chưa được phép tham gia bình chọn. Hãy đăng nhập bằng tài khoản sinh viên đã dùng để bình chọn."
@@ -132,7 +130,7 @@ $("courseSurveyForm").addEventListener("submit", async event => {
   } catch (error) {
     console.error("Could not submit course survey", error);
     showError("courseSurveyErr", error?.code === "permission-denied"
-      ? "Phiếu chưa được chấp nhận. Hãy xác nhận bạn đã bình chọn bằng tài khoản này rồi thử lại."
+      ? "Tài khoản này chưa được phép gửi khảo sát. Hãy đăng nhập bằng tài khoản sinh viên đã được ghi danh."
       : error?.code === "invalid-argument"
         ? "Vui lòng kiểm tra lại các câu trả lời và thử lại."
         : "Chưa gửi được khảo sát. Câu trả lời vẫn còn trên trang; vui lòng thử lại.");
