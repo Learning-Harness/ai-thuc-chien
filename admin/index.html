@@ -331,6 +331,27 @@
 
     <div class="panel-page" id="pBinhChon" data-title="Bình chọn dự án" hidden>
       <p class="muted" id="voteSummary" data-meta></p>
+      <div class="seg vote-tabs" id="voteTabs" role="tablist" aria-label="Bình chọn dự án">
+        <button class="seg-btn" type="button" role="tab" id="voteTabResults" aria-controls="voteResultsPanel" aria-selected="true" aria-pressed="true" data-vote-tab="results">Kết quả</button>
+        <button class="seg-btn" type="button" role="tab" id="voteTabConfig" aria-controls="voteConfigPanel" aria-selected="false" aria-pressed="false" data-vote-tab="config" tabindex="-1">Cài đặt</button>
+      </div>
+      <section class="vote-tab-panel" id="voteResultsPanel" role="tabpanel" aria-labelledby="voteTabResults" tabindex="0">
+        <section class="vote-stats" id="voteStats" aria-label="Thống kê bình chọn"></section>
+        <div class="vote-filter-bar">
+          <span class="muted">Lọc theo lớp</span>
+          <div class="seg" id="voteClassFilters" role="group" aria-label="Lọc dự án theo lớp"></div>
+        </div>
+        <div class="vote-table-head"><div><h2>Xếp hạng dự án</h2><p class="muted" id="voteRankMeta">Đang tải kết quả…</p></div><button class="btn btn-ghost btn-sm" id="voteRefresh" type="button">Làm mới</button></div>
+        <p class="err" id="voteErr" role="alert"></p>
+        <div class="table-wrap">
+          <table class="vote-rank-table">
+            <thead><tr><th>Hạng</th><th>Dự án / nhóm</th><th>Lớp</th><th>Thành viên</th><th>Lượt chọn</th><th>Tỉ trọng</th></tr></thead>
+            <tbody id="voteRows"></tbody>
+          </table>
+          <p class="empty muted" id="voteEmpty" hidden>Chưa có lượt bình chọn nào.</p>
+        </div>
+      </section>
+      <section class="vote-tab-panel" id="voteConfigPanel" role="tabpanel" aria-labelledby="voteTabConfig" tabindex="0" hidden>
       <section class="vote-config card" aria-labelledby="voteConfigTitle">
         <div class="vote-config-head">
           <div><h2 id="voteConfigTitle">Cài đặt bình chọn</h2><p class="muted">Hãy đặt đủ giờ bắt đầu và kết thúc theo giờ Việt Nam.</p></div>
@@ -351,16 +372,7 @@
           <div class="vote-config-actions"><button class="btn btn-primary" id="voteConfigSave" type="submit">Lưu cài đặt</button></div>
         </form>
       </section>
-      <section class="vote-stats" id="voteStats" aria-label="Thống kê bình chọn"></section>
-      <div class="vote-table-head"><div><h2>Xếp hạng dự án</h2><p class="muted" id="voteRankMeta">Đang tải kết quả…</p></div><button class="btn btn-ghost btn-sm" id="voteRefresh" type="button">Làm mới</button></div>
-      <p class="err" id="voteErr" role="alert"></p>
-      <div class="table-wrap">
-        <table class="vote-rank-table">
-          <thead><tr><th>Hạng</th><th>Dự án / nhóm</th><th>Lớp</th><th>Thành viên</th><th>Lượt chọn</th><th>Tỉ trọng</th></tr></thead>
-          <tbody id="voteRows"></tbody>
-        </table>
-        <p class="empty muted" id="voteEmpty" hidden>Chưa có lượt bình chọn nào.</p>
-      </div>
+      </section>
     </div>
 
     <div class="panel-page" id="pNguoiDung" data-title="Người dùng" hidden>

@@ -14,6 +14,7 @@ import {
 } from "firebase/auth";
 import { CLASSES } from "../src/scripts/course.js";
 import { openStore } from "../server/store.js";
+import { memberKey } from "../server/rules.js";
 import { firebaseConfig as webFirebaseConfig } from "../src/lib/firebase-config.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -56,6 +57,40 @@ const students = [
   { email: "mai.dinh@example.test", name: "Đinh Hoài Mai", major: "OTHER", term: "7", classId: "modern", confirmed: false },
   { email: "phuc.tran@example.test", name: "Trần Minh Phúc", studentId: "SE667788", major: "SE", term: "7", confirmed: true },
   { email: "yen.nguyen@example.test", name: "Nguyễn Thùy Yến", studentId: "IS778899", major: "IS", confirmed: false },
+];
+
+const votingProjects = [
+  {
+    id: "dev-vote-project-1",
+    name: "Team Insight",
+    topicId: "dev-vote-topic-1",
+    classId: "modern",
+    members: ["linh.nguyen@example.test", "ha.le@example.test", "vy.do@example.test", "my.hoang@example.test", "thao.dang@example.test", "nhu.vo@example.test"],
+  },
+  {
+    id: "dev-vote-project-2",
+    name: "Team Campus",
+    topicId: "dev-vote-topic-2",
+    classId: "harness",
+    members: ["minh.tran@example.test", "quan.vo@example.test", "khoa.bui@example.test", "duc.ngo@example.test", "nam.huynh@example.test", "long.pham@example.test"],
+  },
+  {
+    id: "dev-vote-project-3",
+    name: "Team Green",
+    topicId: "dev-vote-topic-3",
+    classId: "modern",
+    members: ["trang.nguyen@example.test", "tuan.le@example.test", "phuc.tran@example.test", "yen.nguyen@example.test"],
+  },
+];
+const demoVotes = [
+  ["linh.nguyen@example.test", "dev-vote-project-2"],
+  ["minh.tran@example.test", "dev-vote-project-1"],
+  ["ha.le@example.test", "dev-vote-project-2"],
+  ["quan.vo@example.test", "dev-vote-project-3"],
+  ["vy.do@example.test", "dev-vote-project-2"],
+  ["khoa.bui@example.test", "dev-vote-project-1"],
+  ["phuc.tran@example.test", "dev-vote-project-2"],
+  ["tuan.le@example.test", "dev-vote-project-1"],
 ];
 
 const pendingRegistrations = [
@@ -156,6 +191,35 @@ docs.push(
   },
 );
 
+docs.push(
+  {
+    collection: "voteConfig",
+    id: "config",
+    fields: toFields({ enabled: true, startAt: nowMs - 60 * 60 * 1000, endAt: nowMs + 14 * 24 * 60 * 60 * 1000, updatedAt: new Date(now) }),
+  },
+  ...[
+    { id: "dev-vote-topic-1", name: "Trợ lý AI hỗ trợ học tập", order: 1 },
+    { id: "dev-vote-topic-2", name: "Ứng dụng tiện ích trong khuôn viên", order: 2 },
+    { id: "dev-vote-topic-3", name: "Giải pháp sống xanh", order: 3 },
+  ].map(topic => ({ collection: "topics", id: topic.id, fields: toFields(topic) })),
+  ...votingProjects.map(project => {
+    const members = Object.fromEntries(project.members.map(email => {
+      const student = students.find(row => row.email === email);
+      return [memberKey(email), { name: student.name, studentId: student.studentId || "" }];
+    }));
+    return {
+      collection: "groups",
+      id: project.id,
+      fields: toFields({ name: project.name, topicId: project.topicId, classId: project.classId, members, pending: {}, requests: {}, leader: Object.keys(members)[0] }),
+    };
+  }),
+  ...demoVotes.map(([email, groupId]) => ({
+    collection: "votes",
+    id: memberKey(email),
+    fields: toFields({ groupId, updatedAt: new Date(nowMs - 30 * 60 * 1000) }),
+  })),
+);
+
 try {
   await fetch(`http://${authConnectHost}:${authPort}/`, { signal: AbortSignal.timeout(1500) });
 } catch {
@@ -189,6 +253,6 @@ store.commit(docs.map(d => ({ col: d.collection, id: d.id, data: d.fields })));
 store.close();
 
 console.log(`Seeded ${docs.length} mock documents into ${dbFile}.`);
-console.log(`registrations: ${registrationRows.length} email-keyed + 1 legacy UID; students: ${students.length}; availability: ${students.filter((_, i) => i % 3 === 0).length}; schedule/config + schedule/classes.`);
+console.log(`registrations: ${registrationRows.length} email-keyed + 1 legacy UID; students: ${students.length}; availability: ${students.filter((_, i) => i % 3 === 0).length}; groups: ${votingProjects.length}; seeded votes: ${demoVotes.length}; voting open for 14 days.`);
 console.log("Auth Emulator accounts seeded: admin and student demo roles.");
 console.log("All student names, IDs, and example.test emails are synthetic; only the local dev database and Auth emulator were written.");

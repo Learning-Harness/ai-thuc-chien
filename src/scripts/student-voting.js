@@ -1,6 +1,7 @@
 // Tab bình chọn dự án trên /lich. Quyền ghi và giới hạn phiếu do backend kiểm tra.
 import { watchCollection, getVotingState, castProjectVote } from "../lib/firebase.js";
-import { groupMembers, topicLabel } from "../lib/groups.js";
+import { groupClass, groupMembers, topicLabel } from "../lib/groups.js";
+import { CLASSES } from "./course.js";
 
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => {
@@ -12,13 +13,28 @@ const el = (tag, cls, text) => {
 
 export function startStudentVoting(me) {
   if (!me?.email) return () => {};
-  let groups = [], topics = [], state = null, busy = false, ended = false;
+  let groups = [], topics = [], state = null, busy = false, ended = false, classFilter = "all";
   let groupError = "", topicError = "", refreshToken = 0;
   const stopGroups = watchCollection("groups", rows => { groups = rows; groupError = ""; render(); }, error => { groupError = error; render(); });
   const stopTopics = watchCollection("topics", rows => { topics = rows; topicError = ""; render(); }, error => { topicError = error; render(); });
 
   const topicOf = id => topics.find(topic => topic.id === id);
   const selectedGroup = () => groups.find(group => group.id === state?.votedGroupId);
+  const renderClassFilters = projects => {
+    const choices = [
+      { id: "all", label: "Tất cả" },
+      ...Object.entries(CLASSES).map(([id, cls]) => ({ id, label: cls.short })),
+    ];
+    $("voteClassFilters").replaceChildren(...choices.map(choice => {
+      const count = choice.id === "all" ? projects.length : projects.filter(group => groupClass(group) === choice.id).length;
+      const button = el("button", "vote-filter", choice.label);
+      button.type = "button";
+      button.setAttribute("aria-pressed", String(classFilter === choice.id));
+      button.append(el("span", "vote-filter-count", String(count)));
+      button.addEventListener("click", () => { classFilter = choice.id; render(); });
+      return button;
+    }));
+  };
   const statusText = () => {
     if (!state) return "Đang tải trạng thái bình chọn…";
     if (!state.open) return "Bình chọn hiện đang đóng";
@@ -47,20 +63,30 @@ export function startStudentVoting(me) {
     const ownGroups = new Set(state.myGroupIds || [state.myGroupId].filter(Boolean));
     const projects = groups.filter(group => !ownGroups.has(group.id))
       .sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "vi", { numeric: true }));
+    $("voteFilterRow").hidden = projects.length === 0;
+    renderClassFilters(projects);
+    const visibleProjects = classFilter === "all" ? projects : projects.filter(group => groupClass(group) === classFilter);
     if (!projects.length) {
       list.setAttribute("aria-busy", "false");
       list.replaceChildren(el("p", "vote-empty", "Chưa có dự án phù hợp để bình chọn."));
       return;
     }
+    if (!visibleProjects.length) {
+      list.setAttribute("aria-busy", "false");
+      list.replaceChildren(el("p", "vote-empty", `Lớp ${CLASSES[classFilter]?.short || "này"} hiện chưa có dự án để bình chọn.`));
+      return;
+    }
 
     list.setAttribute("aria-busy", "false");
-    list.replaceChildren(...projects.map(group => {
+    list.replaceChildren(...visibleProjects.map(group => {
       const chosen = group.id === state.votedGroupId;
       const card = el("article", `vote-card${chosen ? " is-selected" : ""}`);
       const top = el("div", "vote-card-top");
       const meta = el("span", "vote-project-label", "DỰ ÁN");
-      if (chosen) top.append(meta, el("span", "vote-picked", "Đã chọn"));
-      else top.append(meta);
+      const labels = el("div", "vote-card-labels");
+      labels.append(meta, el("span", "vote-class-label", CLASSES[groupClass(group)]?.short || ""));
+      if (chosen) top.append(labels, el("span", "vote-picked", "Đã chọn"));
+      else top.append(labels);
       const title = el("h2", "vote-project-name", group.name || "Nhóm chưa đặt tên");
       const topic = topicOf(group.topicId);
       const topicLine = el("p", topic ? "vote-topic" : "vote-topic is-empty", topic ? topicLabel(topic) : "Chưa cập nhật đề tài");

@@ -680,11 +680,22 @@ body { display: flex; flex-direction: column; height: 100dvh; }
 .vote-note { margin: 0 0 16px; padding: 11px 14px; border: 1px solid #F5D8A2; border-radius: 12px; background: #FFF6E5; color: #7A4F00; font-size: .88rem; }
 .vote-feedback { min-height: 1.4em; margin: 0 0 12px; color: #247342; font-size: .88rem; }
 .vote-feedback:empty { display: none; }
+.vote-filter-row { display: grid; gap: 8px; margin: 0 0 16px; }
+.vote-filter-label { margin: 0; color: var(--muted); font-size: .82rem; font-weight: 650; }
+.vote-filters { display: flex; flex-wrap: wrap; gap: 8px; }
+.vote-filter { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 7px 13px; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: var(--muted); font: 600 .86rem var(--f-body); cursor: pointer; }
+.vote-filter:hover { border-color: var(--orange); color: var(--ink); }
+.vote-filter[aria-pressed="true"] { border-color: var(--ink); background: var(--ink); color: #fff; }
+.vote-filter:focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; }
+.vote-filter-count { min-width: 20px; padding: 1px 6px; border-radius: 999px; background: #F1ECE6; color: var(--muted); font: 600 .73rem var(--f-mono); text-align: center; }
+.vote-filter[aria-pressed="true"] .vote-filter-count { background: rgba(255,255,255,.16); color: #fff; }
 .vote-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .vote-card { display: flex; flex-direction: column; align-items: stretch; min-width: 0; padding: 19px; border: 1px solid var(--line); border-radius: 18px; background: #fff; box-shadow: 0 4px 18px rgba(46, 35, 25, .035); }
 .vote-card.is-selected { border-color: #F0A36C; box-shadow: 0 0 0 2px rgba(243, 112, 33, .1), 0 8px 24px rgba(46, 35, 25, .06); }
 .vote-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.vote-card-labels { display: flex; align-items: center; gap: 8px; }
 .vote-project-label { color: var(--orange-deep); font-size: .68rem; font-weight: 750; letter-spacing: .1em; }
+.vote-class-label { padding: 3px 8px; border-radius: 999px; background: #F3F0EC; color: var(--muted); font-size: .7rem; font-weight: 650; }
 .vote-picked { padding: 3px 9px; border-radius: 999px; background: #FFF1E4; color: var(--orange-deep); font-size: .7rem; font-weight: 700; }
 .vote-project-name { margin: 0 0 6px; font-size: 1.22rem; line-height: 1.25; overflow-wrap: anywhere; }
 .vote-topic { min-height: 2.8em; margin: 0 0 16px; color: var(--ink); font-size: .9rem; line-height: 1.45; }
