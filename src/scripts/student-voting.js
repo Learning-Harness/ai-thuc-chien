@@ -1,5 +1,5 @@
 // Tab bình chọn dự án trên /lich. Quyền ghi và giới hạn phiếu do backend kiểm tra.
-import { watchCollection, getVotingState, getVotingLeaderboard, castProjectVote, clearProjectVote, submitCourseSurvey } from "../lib/firebase.js";
+import { watchCollection, getVotingState, getVotingLeaderboard, castProjectVote, clearProjectVote } from "../lib/firebase.js";
 import { groupClass, groupMembers, topicLabel } from "../lib/groups.js";
 import { CLASSES } from "./course.js";
 
@@ -104,9 +104,8 @@ export function startStudentVoting(me) {
     updateRoundHeader();
     stateEl.classList.toggle("is-open", !!state?.open);
     stateEl.classList.toggle("is-closed", !!state && !state.open);
-    $("courseSurvey").hidden = !state?.surveyRequired;
+    $("courseSurveyPrompt").hidden = !state?.surveyRequired;
     $("courseSurveyDone").hidden = !state?.surveyCompleted;
-    $("courseSurveySubmit").disabled = busy;
     $("voteOwnNote").hidden = !state?.myGroupId;
     $("voteClear").hidden = !state?.votedGroupId;
     $("voteClear").disabled = busy || !state?.open || !!state?.surveyRequired;
@@ -207,11 +206,10 @@ export function startStudentVoting(me) {
     render();
     try {
       await castProjectVote(groupId, state.round);
-      $("voteFeedback").textContent = `Đã ghi nhận phiếu vòng ${roundName()} cho ${groupName}. Hoàn tất khảo sát ngắn bên dưới.`;
+      $("voteFeedback").textContent = `Đã ghi nhận phiếu vòng ${roundName()} cho ${groupName}. Mở trang khảo sát riêng để hoàn tất.`;
       await refreshState();
       if (state?.surveyRequired) {
-        $("courseSurvey").scrollIntoView({ behavior: "smooth", block: "start" });
-        $("courseSurveyTitle").focus({ preventScroll: true });
+        $("courseSurveyPrompt").scrollIntoView({ behavior: "smooth", block: "nearest" });
       }
     } catch (error) {
       console.error("Could not submit project vote", error);
@@ -248,60 +246,10 @@ export function startStudentVoting(me) {
     }
   }
 
-  async function submitSurvey(event) {
-    event.preventDefault();
-    if (busy || !state?.surveyRequired) return;
-    const form = $("courseSurveyForm"), errorEl = $("courseSurveyErr");
-    errorEl.textContent = "";
-    const names = ["content", "teaching", "practice", "overall"];
-    const missing = names.filter(name => !form.querySelector(`[name="${name}"]:checked`));
-    form.querySelectorAll(".course-survey-question").forEach(fieldset => fieldset.classList.remove("is-missing"));
-    if (missing.length) {
-      missing.forEach(name => form.querySelector(`[name="${name}"]`)?.closest(".course-survey-question")?.classList.add("is-missing"));
-      errorEl.textContent = "Hãy chọn mức đánh giá cho cả 4 câu hỏi để gửi khảo sát.";
-      form.querySelector(`[name="${missing[0]}"]`)?.focus();
-      return;
-    }
-    const ratings = Object.fromEntries(names.map(name => [name, Number(form.querySelector(`[name="${name}"]:checked`).value)]));
-    const mostUseful = form.elements.namedItem("mostUseful").value.trim();
-    const improvement = form.elements.namedItem("improvement").value.trim();
-    const comment = $("courseSurveyComment").value.trim();
-    if (comment.length > 1200) {
-      errorEl.textContent = "Góp ý tối đa 1.200 ký tự.";
-      $("courseSurveyComment").focus();
-      return;
-    }
-
-    busy = true;
-    $("courseSurveySubmit").disabled = true;
-    form.setAttribute("aria-busy", "true");
-    try {
-      await submitCourseSurvey({ ratings, mostUseful, improvement, comment });
-      state = { ...state, surveyCompleted: true, surveyRequired: false };
-      $("voteFeedback").textContent = "Cảm ơn bạn đã góp ý cho Learn Harness.";
-      render();
-      await refreshState();
-    } catch (error) {
-      console.error("Could not submit course survey", error);
-      errorEl.textContent = error?.code === "invalid-argument"
-        ? error.message || "Câu trả lời chưa hợp lệ. Vui lòng kiểm tra lại."
-        : error?.code === "permission-denied"
-          ? "Không thể xác nhận khảo sát cho tài khoản này. Vui lòng tải lại trang."
-          : "Chưa gửi được khảo sát. Câu trả lời của bạn vẫn được giữ lại, hãy thử lại.";
-    } finally {
-      busy = false;
-      form.removeAttribute("aria-busy");
-      render();
-    }
-  }
-
   const poll = setInterval(() => { if (!document.hidden) refreshState(); }, 30000);
   const onLeaderboardTabClick = () => { void refreshLeaderboard(); };
   const onLeaderboardHashChange = () => { if (location.hash === "#xep-hang") void refreshLeaderboard(); };
   $("voteClear").addEventListener("click", removeVote);
-  $("courseSurveyForm").addEventListener("submit", submitSurvey);
-  $("courseSurveyForm").querySelectorAll('input[type="radio"]').forEach(input => input.addEventListener("change", () => input.closest(".course-survey-question")?.classList.remove("is-missing")));
-  $("courseSurveyForm").querySelectorAll('[name="mostUseful"], [name="improvement"]').forEach(input => input.addEventListener("input", () => input.closest(".course-survey-comment")?.classList.remove("is-missing")));
   $("tabBtnXepHang").addEventListener("click", onLeaderboardTabClick);
   $("leaderboardRefresh").addEventListener("click", onLeaderboardTabClick);
   window.addEventListener("hashchange", onLeaderboardHashChange);
@@ -313,7 +261,6 @@ export function startStudentVoting(me) {
     stopGroups();
     stopTopics();
     $("voteClear").removeEventListener("click", removeVote);
-    $("courseSurveyForm").removeEventListener("submit", submitSurvey);
     $("tabBtnXepHang").removeEventListener("click", onLeaderboardTabClick);
     $("leaderboardRefresh").removeEventListener("click", onLeaderboardTabClick);
     window.removeEventListener("hashchange", onLeaderboardHashChange);

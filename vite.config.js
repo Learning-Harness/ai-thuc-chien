@@ -3,9 +3,9 @@ import { resolve } from "node:path";
 
 const root = import.meta.dirname;
 
-// Vite only serves admin/index.html at /admin/; send /admin (and /lich) there like the static host does
+// Send page routes without a trailing slash to their static host paths.
 const toPageSlash = (req, res, next) => {
-  const m = /^\/(admin|lich)(\?.*)?$/.exec(req.url);
+  const m = /^\/(admin|lich|khao-sat)(\?.*)?$/.exec(req.url);
   if (m) {
     res.statusCode = 301;
     res.setHeader("Location", `/${m[1]}/${m[2] || ""}`);
@@ -15,7 +15,7 @@ const toPageSlash = (req, res, next) => {
   next();
 };
 
-// Three pages: the landing page (/), the admin (/admin) and schedule registration for students (/lich)
+// Four pages: landing, admin, schedule registration, and the course survey.
 export default defineConfig({
   appType: "mpa", // no SPA fallback: unknown paths 404 instead of silently serving the landing page
   plugins: [{
@@ -28,7 +28,8 @@ export default defineConfig({
       input: {
         main: resolve(root, "index.html"),
         admin: resolve(root, "admin/index.html"),
-        lich: resolve(root, "lich/index.html")
+        lich: resolve(root, "lich/index.html"),
+        survey: resolve(root, "khao-sat/index.html")
       }
     }
   }

@@ -706,6 +706,21 @@ body { display: flex; flex-direction: column; height: 100dvh; }
 .vote-feedback { min-height: 1.4em; margin: 0 0 12px; color: #247342; font-size: .88rem; }
 .vote-feedback:empty { display: none; }
 .course-survey { scroll-margin-top: 16px; margin: 0 0 22px; padding: clamp(18px, 3vw, 28px); border: 1px solid #F1D6C4; border-radius: 22px; background: linear-gradient(135deg, #FFF9F4 0%, #FFFFFF 72%); box-shadow: 0 12px 34px rgba(92, 56, 29, .07); }
+.course-survey-link { display:flex; align-items:center; justify-content:space-between; gap:18px; margin:0 0 18px; padding:18px 20px; border:1px solid #F1D6C4; border-radius:18px; background:linear-gradient(135deg,#FFF9F4,#fff); }
+.course-survey-link h2 { margin:0 0 4px; font-size:1.05rem; }
+.course-survey-link .eyebrow { margin:0 0 3px; }
+.course-survey-link .muted { font-size:.84rem; }
+.course-survey-link .btn { flex:none; }
+.survey-page { width:min(880px,100%); margin:0 auto; padding:24px 16px 40px; }
+.survey-page-head { margin:0 0 16px; }
+.survey-page-head h1 { margin:4px 0 6px; font-size:clamp(1.45rem,1.2rem + 1vw,2rem); }
+.survey-page-head .muted { font-size:.9rem; }
+.survey-access-card { max-width:620px; margin:22px auto; padding:26px; border:1px solid var(--line); border-radius:20px; background:#fff; text-align:center; box-shadow:0 8px 24px rgba(46,35,25,.04); }
+.survey-access-card h2 { margin:0 0 6px; font-size:1.15rem; }
+.survey-access-card .btn { margin-top:14px; }
+.survey-page .course-survey { margin-top:0; }
+.survey-account { margin:0 0 12px; color:var(--muted); font-size:.82rem; }
+.survey-page .course-survey-done { margin:0; }
 .course-survey-head { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 16px; }
 .course-survey-mark { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 14px; background: var(--orange-soft); color: var(--orange-deep); font-size: 1.25rem; }
 .course-survey-head .eyebrow { margin: 0 0 4px; }
@@ -777,6 +792,10 @@ body { display: flex; flex-direction: column; height: 100dvh; }
   .vote-topic { min-height: 0; margin-bottom: 13px; }
   .vote-members { margin-bottom: 14px; }
   .course-survey { padding: 16px; border-radius: 17px; }
+  .course-survey-link { align-items:stretch; flex-direction:column; padding:16px; }
+  .course-survey-link .btn { width:100%; }
+  .survey-page { padding:20px 16px 32px; }
+  .survey-page .course-survey { padding:16px; }
   .course-survey-head { gap: 10px; }
   .course-survey-mark { width: 36px; height: 36px; border-radius: 12px; }
   .course-survey-questions { grid-template-columns: 1fr; }

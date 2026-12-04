@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Khảo sát Learn Harness · AI Thực Chiến</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap">
+<link rel="stylesheet" href="/src/styles/admin.css">
+<link rel="stylesheet" href="/src/styles/schedule.css">
+</head>
+<body>
+<header class="bar">
+  <div class="bar-in full">
+    <a class="brand" href="/">AI Thực Chiến</a>
+    <a class="btn btn-ghost btn-sm" href="/lich/#binh-chon">Quay lại bình chọn</a>
+  </div>
+</header>
+<main class="survey-page">
+  <header class="survey-page-head">
+    <p class="eyebrow">KHẢO SÁT KHÓA HỌC</p>
+    <h1>Chia sẻ trải nghiệm Learn Harness</h1>
+    <p class="muted">Khảo sát được lưu theo tài khoản để xác nhận hoàn tất. Bảng tổng hợp admin không hiển thị tên hoặc email.</p>
+  </header>
+
+  <section class="card center" id="surveyLoading">
+    <p class="muted">Đang kiểm tra quyền truy cập khảo sát…</p>
+  </section>
+
+  <section class="survey-access-card" id="surveyLogin" hidden>
+    <h2>Đăng nhập để tiếp tục</h2>
+    <p class="muted">Hãy dùng đúng tài khoản sinh viên đã bình chọn. Khảo sát gắn với tài khoản để xác nhận hoàn tất.</p>
+    <button class="btn btn-primary" id="surveySignIn" type="button">Đăng nhập với Google</button>
+    <div id="surveyDemoLogin" hidden>
+      <p class="muted">Đăng nhập demo chỉ dùng được trong môi trường dev.</p>
+      <button class="btn btn-ghost" id="surveyDemoStudent" type="button">Đăng nhập demo · Sinh viên</button>
+    </div>
+    <p class="err" id="surveyLoginErr" role="alert"></p>
+  </section>
+
+  <section id="surveyContent" hidden>
+    <section class="course-survey" id="surveyFormPanel" aria-labelledby="courseSurveyTitle" hidden>
+      <div class="course-survey-head">
+        <span class="course-survey-mark" aria-hidden="true">✦</span>
+        <div>
+          <p class="eyebrow">PHẢN HỒI SAU BÌNH CHỌN</p>
+          <h2 id="courseSurveyTitle" tabindex="-1">Chia sẻ trải nghiệm Learn Harness</h2>
+          <p class="muted">Bốn câu chấm điểm bắt buộc; các câu nhập liệu là tùy chọn.</p>
+        </div>
+      </div>
+      <p class="course-survey-privacy">Vui lòng không ghi thông tin cá nhân trong phần góp ý.</p>
+      <p class="survey-account" id="surveyAccount"></p>
+      <form id="courseSurveyForm" novalidate>
+        <div class="course-survey-questions">
+          <fieldset class="course-survey-question">
+            <legend>Nội dung khóa học hữu ích và dễ theo dõi</legend>
+            <div class="course-survey-rating" role="radiogroup" aria-label="Đánh giá nội dung khóa học">
+              <label><input type="radio" name="content" value="1" required><span>1</span></label><label><input type="radio" name="content" value="2"><span>2</span></label><label><input type="radio" name="content" value="3"><span>3</span></label><label><input type="radio" name="content" value="4"><span>4</span></label><label><input type="radio" name="content" value="5"><span>5</span></label>
+            </div><div class="course-survey-scale"><span>Chưa tốt</span><span>Rất tốt</span></div>
+          </fieldset>
+          <fieldset class="course-survey-question">
+            <legend>Giảng viên hướng dẫn rõ ràng và hỗ trợ tốt</legend>
+            <div class="course-survey-rating" role="radiogroup" aria-label="Đánh giá giảng dạy">
+              <label><input type="radio" name="teaching" value="1" required><span>1</span></label><label><input type="radio" name="teaching" value="2"><span>2</span></label><label><input type="radio" name="teaching" value="3"><span>3</span></label><label><input type="radio" name="teaching" value="4"><span>4</span></label><label><input type="radio" name="teaching" value="5"><span>5</span></label>
+            </div><div class="course-survey-scale"><span>Chưa tốt</span><span>Rất tốt</span></div>
+          </fieldset>
+          <fieldset class="course-survey-question">
+            <legend>Bài tập thực hành giúp bạn áp dụng kiến thức</legend>
+            <div class="course-survey-rating" role="radiogroup" aria-label="Đánh giá thực hành">
+              <label><input type="radio" name="practice" value="1" required><span>1</span></label><label><input type="radio" name="practice" value="2"><span>2</span></label><label><input type="radio" name="practice" value="3"><span>3</span></label><label><input type="radio" name="practice" value="4"><span>4</span></label><label><input type="radio" name="practice" value="5"><span>5</span></label>
+            </div><div class="course-survey-scale"><span>Chưa tốt</span><span>Rất tốt</span></div>
+          </fieldset>
+          <fieldset class="course-survey-question">
+            <legend>Nhìn chung, bạn hài lòng với khóa học</legend>
+            <div class="course-survey-rating" role="radiogroup" aria-label="Đánh giá trải nghiệm chung">
+              <label><input type="radio" name="overall" value="1" required><span>1</span></label><label><input type="radio" name="overall" value="2"><span>2</span></label><label><input type="radio" name="overall" value="3"><span>3</span></label><label><input type="radio" name="overall" value="4"><span>4</span></label><label><input type="radio" name="overall" value="5"><span>5</span></label>
+            </div><div class="course-survey-scale"><span>Chưa hài lòng</span><span>Rất hài lòng</span></div>
+          </fieldset>
+        </div>
+        <label class="course-survey-comment" for="courseSurveyUseful">Phần nào của khóa học hữu ích nhất với bạn? <span>(không bắt buộc)</span>
+          <input class="course-survey-text" id="courseSurveyUseful" name="mostUseful" type="text" maxlength="300" placeholder="Ví dụ: thực hành với dự án thật…">
+        </label>
+        <label class="course-survey-comment" for="courseSurveyImprove">Bạn muốn khóa học bổ sung hoặc cải thiện điều gì? <span>(không bắt buộc)</span>
+          <textarea class="course-survey-text" id="courseSurveyImprove" name="improvement" maxlength="1000" rows="3" placeholder="Chia sẻ đề xuất cụ thể…"></textarea>
+        </label>
+        <label class="course-survey-comment" for="courseSurveyComment">Góp ý thêm <span>(không bắt buộc)</span>
+          <textarea class="course-survey-text" id="courseSurveyComment" name="comment" maxlength="1200" rows="3" placeholder="Ý kiến khác về khóa học…"></textarea>
+        </label>
+        <p class="err" id="courseSurveyErr" role="alert"></p>
+        <div class="course-survey-actions"><small>4 câu đánh giá bắt buộc · câu nhập liệu tùy chọn</small><button class="btn btn-primary" id="courseSurveySubmit" type="submit">Gửi khảo sát</button></div>
+      </form>
+    </section>
+
+    <section class="survey-access-card" id="surveyDone" role="status" hidden>
+      <div class="course-survey-done">
+        <span aria-hidden="true">✓</span><div><b>Cảm ơn bạn đã góp ý!</b><p>Khảo sát Learn Harness đã được ghi nhận.</p></div>
+      </div>
+      <a class="btn btn-primary" href="/lich/#binh-chon">Quay lại bình chọn</a>
+    </section>
+    <section class="survey-access-card" id="surveyNeedsVote" hidden>
+      <h2>Khảo sát mở sau khi bình chọn</h2>
+      <p class="muted">Bạn cần gửi ít nhất một phiếu trước khi hoàn tất khảo sát.</p>
+      <a class="btn btn-primary" href="/lich/#binh-chon">Đến trang bình chọn</a>
+    </section>
+    <section class="survey-access-card" id="surveyDenied" hidden>
+      <h2>Không thể mở khảo sát</h2>
+      <p class="muted" id="surveyDeniedText">Hãy đăng nhập bằng tài khoản sinh viên đã dùng để bình chọn.</p>
+      <button class="btn btn-ghost" id="surveySwitchAccount" type="button">Đổi tài khoản</button>
+      <p class="err" id="surveyError" role="alert"></p>
+    </section>
+  </section>
+</main>
+<script type="module" src="/src/survey.js"></script>
+</body>
+</html>
