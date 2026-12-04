@@ -216,7 +216,9 @@ export function createCore(store, { now = () => Date.now() } = {}) {
     const open = config.enabled === true && Number.isFinite(config.startAt) && Number.isFinite(config.endAt) && time >= config.startAt && time < config.endAt;
     const vote = store.get("votes", memberKey(auth.email));
     const myGroupIds = store.all("groups").filter(([, g]) => g.members?.[memberKey(auth.email)]).map(([id]) => id);
-    return { config: { enabled: config.enabled === true, startAt: config.startAt ?? null, endAt: config.endAt ?? null }, open, classId: student.classId ?? null, myGroupId: myGroupIds[0] ?? null, myGroupIds, votedGroupId: vote?.groupId ?? null };
+    const myGroupId = myGroupIds[0] ?? null;
+    const myGroupVoteCount = myGroupId ? store.all("votes").filter(([, item]) => item.groupId === myGroupId).length : 0;
+    return { config: { enabled: config.enabled === true, startAt: config.startAt ?? null, endAt: config.endAt ?? null }, open, classId: student.classId ?? null, myGroupId, myGroupIds, myGroupVoteCount, votedGroupId: vote?.groupId ?? null };
   }
 
   function votingResults(auth) {

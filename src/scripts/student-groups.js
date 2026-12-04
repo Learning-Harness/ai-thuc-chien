@@ -2,7 +2,7 @@
 // trưởng nhóm thêm bạn và duyệt / từ chối yêu cầu xin vào nhóm.
 // Chưa có nhóm: xin vào một nhóm còn chỗ (chờ trưởng nhóm duyệt), hoặc tạo nhóm (tên, đề tài, 4–6 người tìm theo tên / MSSV / email).
 // Mỗi thao tác chỉ gửi phần thay đổi; server/rules.js kiểm tra sĩ số, một người một nhóm, tên nhóm và đề tài không trùng.
-import { watchCollection, watchDocument, mergeGroup, createGroup, createTopic, deleteDocument, readDocument, searchStudents } from "../lib/firebase.js";
+import { watchCollection, watchDocument, mergeGroup, createGroup, createTopic, deleteDocument, readDocument, searchStudents, getVotingState } from "../lib/firebase.js";
 import { confirmDialog, wireDialog } from "../components/dialog.js";
 import { CLASSES } from "./course.js";
 import { DEFAULT_WINDOW, windowOf, windowState, windowMessage, deadlineBadge, onWindowTick } from "../lib/deadlines.js";
@@ -14,7 +14,7 @@ const btn = (label, cls, onClick) => { const b = el("button", `btn ${cls}`, labe
 const cleanText = s => String(s || "").trim().replace(/\s+/g, " ");
 const userError = message => Object.assign(new Error(message), { user: true });
 
-let me = null, myKey = "", groups = [], topics = [], busy = false, uid = 0, loaded = false, filter = "";
+let me = null, myKey = "", groups = [], topics = [], busy = false, uid = 0, loaded = false, filter = "", myGroupVoteCount = null;
 let dialog = null; // { kind: "create" | "edit" | "add", dlg, err } đang mở
 // Nhóm chia theo lớp: sinh viên thấy, xin vào, tạo nhóm của lớp mình. Cấu hình admin ở schedule/config:
 // groupCreation (false = khoá tạo nhóm ngay), groupWindow (giờ mở / hết hạn), groupLimits[lớp] (số nhóm tối đa của lớp).
@@ -564,6 +564,8 @@ function renderMine(g) {
   bar.append(fill, tick);
   const big = el("span", "mine-stat-v");
   big.append(el("b", null, String(size)), el("small", null, `/${GROUP_MAX} người`));
+  const voteCount = el("span", "mine-stat-v");
+  voteCount.append(el("b", null, myGroupVoteCount === null ? "—" : String(myGroupVoteCount)), el("small", null, "lượt"));
   const leadBox = el("span", "mine-lead");
   if (lead) leadBox.append(avatar(g.members[lead].name), el("b", null, lead === myKey ? `${g.members[lead].name} (bạn)` : g.members[lead].name));
   else leadBox.append(el("b", null, "Chưa có"));
@@ -571,6 +573,7 @@ function renderMine(g) {
   const state = el("span", `mine-state ${ok ? "is-ok" : "is-low"}`, ok ? (size >= GROUP_MAX ? "Đã đủ 6 người" : "Đủ người") : `Cần thêm ${GROUP_MIN - size} người`);
   stats.append(
     stat("Sĩ số", [big, bar], "is-size"),
+    stat("Lượt bình chọn", [voteCount]),
     stat("Trưởng nhóm", [leadBox]),
     stat("Trạng thái", [state, el("small", "mine-stat-note", ok ? `Tối đa ${GROUP_MAX} người` : `Nhóm cần ít nhất ${GROUP_MIN} người`)]),
   );
@@ -778,7 +781,20 @@ export function startStudentGroups(student) {
   groupWindow = DEFAULT_WINDOW;
   loaded = false;
   filter = "";
+  myGroupVoteCount = null;
   let stopped = false;
+  const refreshVoteCount = async () => {
+    try {
+      const state = await getVotingState();
+      if (stopped) return;
+      myGroupVoteCount = Number.isFinite(state.myGroupVoteCount) ? state.myGroupVoteCount : 0;
+      render();
+    } catch (error) {
+      console.warn("Could not load own group vote count", error?.code || error);
+    }
+  };
+  void refreshVoteCount();
+  const voteCountPoll = setInterval(() => { if (!document.hidden) void refreshVoteCount(); }, 30000);
   memberKey(me.email).then(key => { if (!stopped) { myKey = key; render(); } }, showErr);
   const stops = [
     watchCollection("groups", list => { groups = list; loaded = true; refresh(); }, showErr),
@@ -798,5 +814,5 @@ export function startStudentGroups(student) {
       if (!dialog) render();
     }),
   ];
-  return () => { stopped = true; stops.forEach(stop => stop()); dialog?.dlg.close(); me = null; $("groupCard").hidden = true; $("groupTabDot").hidden = true; };
+  return () => { stopped = true; clearInterval(voteCountPoll); stops.forEach(stop => stop()); dialog?.dlg.close(); me = null; $("groupCard").hidden = true; $("groupTabDot").hidden = true; };
 }
