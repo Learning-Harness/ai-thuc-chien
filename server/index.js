@@ -170,6 +170,7 @@ const routes = {
   "POST /api/create-session": (b, a) => { const r = core.createSession(a, b); notify(r.changes); return { ok: r.ok }; },
   "POST /api/search-students": (b, a) => core.searchStudents(a, b),
   "POST /api/cast-vote": (b, a) => { const r = core.castVote(a, b); notify(r.changes); return { ok: r.ok, changed: r.changed }; },
+  "POST /api/clear-vote": (_b, a) => { const r = core.clearVote(a); notify(r.changes); return { ok: r.ok, removed: r.removed }; },
   "POST /api/voting-state": (_b, a) => core.votingState(a),
   "POST /api/voting-results": (_b, a) => core.votingResults(a),
   "POST /api/subscribe": (b, a) => { subscribe(b, a); return { ok: true }; },

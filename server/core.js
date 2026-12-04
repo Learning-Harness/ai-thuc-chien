@@ -1,7 +1,7 @@
 // Các thao tác dữ liệu (không phụ thuộc HTTP): đọc, truy vấn, ghi theo lô, hai transaction điểm danh.
 // Mọi thao tác đều qua rules.js; lỗi ném ra mang `code` giống mã lỗi của Firestore.
 import { COLLECTIONS } from "./store.js";
-import { makeRules, memberKey, memberValue, normalize, OWNERS } from "./rules.js";
+import { makeRules, memberKey, memberValue, normalize, OWNERS, groupClass } from "./rules.js";
 
 export class ApiError extends Error {
   constructor(code, message = code) { super(message); this.code = code; }
@@ -184,6 +184,7 @@ export function createCore(store, { now = () => Date.now() } = {}) {
       throw new ApiError("failed-precondition", "Bình chọn hiện không mở.");
     const group = store.get("groups", groupId);
     if (!group) throw new ApiError("not-found", "Không tìm thấy nhóm.");
+    if (groupClass(group) !== student.classId) throw new ApiError("failed-precondition", "Bạn chỉ có thể bình chọn dự án cùng lớp.");
     const voterKey = memberKey(email);
     if (group.members?.[voterKey]) throw new ApiError("failed-precondition", "Bạn không thể bình chọn nhóm của mình.");
     const id = voterKey, old = store.get("votes", id);
@@ -192,14 +193,30 @@ export function createCore(store, { now = () => Date.now() } = {}) {
     return { ok: true, changed: old?.groupId !== groupId, changes: [{ col: "votes", id, data }] };
   }
 
+  function clearVote(auth) {
+    if (!auth?.emailVerified || typeof auth.email !== "string") throw new ApiError("permission-denied");
+    const email = auth.email.toLowerCase(), student = store.get("students", email);
+    if (!student) throw new ApiError("permission-denied");
+    const time = now(), config = store.get("voteConfig", "config") || {};
+    if (config.enabled !== true || !Number.isFinite(config.startAt) || !Number.isFinite(config.endAt) || time < config.startAt || time >= config.endAt)
+      throw new ApiError("failed-precondition", "Bình chọn hiện không mở.");
+    const id = memberKey(email);
+    if (!store.get("votes", id)) return { ok: true, removed: false, changes: [] };
+    const changes = [{ col: "votes", id, data: null }];
+    store.commit(changes);
+    return { ok: true, removed: true, changes };
+  }
+
   function votingState(auth) {
-    if (!auth?.emailVerified || typeof auth.email !== "string" || !store.get("students", auth.email.toLowerCase())) throw deny();
+    if (!auth?.emailVerified || typeof auth.email !== "string") throw deny();
+    const student = store.get("students", auth.email.toLowerCase());
+    if (!student) throw deny();
     const config = store.get("voteConfig", "config") || {};
     const time = now();
     const open = config.enabled === true && Number.isFinite(config.startAt) && Number.isFinite(config.endAt) && time >= config.startAt && time < config.endAt;
     const vote = store.get("votes", memberKey(auth.email));
     const myGroupIds = store.all("groups").filter(([, g]) => g.members?.[memberKey(auth.email)]).map(([id]) => id);
-    return { config: { enabled: config.enabled === true, startAt: config.startAt ?? null, endAt: config.endAt ?? null }, open, myGroupId: myGroupIds[0] ?? null, myGroupIds, votedGroupId: vote?.groupId ?? null };
+    return { config: { enabled: config.enabled === true, startAt: config.startAt ?? null, endAt: config.endAt ?? null }, open, classId: student.classId ?? null, myGroupId: myGroupIds[0] ?? null, myGroupIds, votedGroupId: vote?.groupId ?? null };
   }
 
   function votingResults(auth) {
@@ -241,5 +258,5 @@ export function createCore(store, { now = () => Date.now() } = {}) {
     return { results: hits.slice(0, 8).map(({ rank, ...h }) => h) };
   }
 
-  return { getDoc, query, write, rotateQr, createSession, searchStudents, castVote, votingState, votingResults };
+  return { getDoc, query, write, rotateQr, createSession, searchStudents, castVote, clearVote, votingState, votingResults };
 }

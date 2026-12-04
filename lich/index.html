@@ -155,13 +155,18 @@
             <h1 id="voteTitle">Bình chọn dự án bạn ấn tượng nhất</h1>
             <p class="muted">Hãy xem các đề tài và thành viên, rồi chọn dự án xứng đáng nhận giải.</p>
           </div>
-          <p class="vote-state" id="voteState" role="status" aria-live="polite">Đang tải trạng thái bình chọn…</p>
+          <div class="vote-state-actions">
+            <p class="vote-state" id="voteState" role="status" aria-live="polite">Đang tải trạng thái bình chọn…</p>
+            <button class="btn btn-ghost btn-sm vote-clear" id="voteClear" type="button" aria-describedby="voteClearHint" hidden>Bỏ bình chọn</button>
+            <small class="vote-clear-hint muted" id="voteClearHint" hidden>Chỉ có thể bỏ bình chọn khi bình chọn đang mở.</small>
+          </div>
         </header>
         <p class="vote-note" id="voteOwnNote" hidden>Bạn không thể bình chọn cho dự án của nhóm mình.</p>
         <p class="vote-feedback" id="voteFeedback" role="status" aria-live="polite"></p>
         <div class="vote-filter-row" id="voteFilterRow" hidden>
-          <p class="vote-filter-label">Lọc dự án theo lớp</p>
-          <div class="vote-filters" id="voteClassFilters" role="group" aria-label="Lọc dự án theo lớp"></div>
+          <p class="vote-filter-label">Chỉ hiển thị dự án lớp</p>
+          <span class="vote-class-label" id="voteClassName"></span>
+          <span class="vote-filter-count" id="voteProjectCount"></span>
         </div>
         <div class="vote-grid" id="voteProjects" aria-live="polite" aria-busy="true">
           <p class="vote-empty">Đang tải danh sách dự án…</p>

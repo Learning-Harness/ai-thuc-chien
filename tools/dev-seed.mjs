@@ -83,7 +83,7 @@ const votingProjects = [
   },
 ];
 const demoVotes = [
-  ["linh.nguyen@example.test", "dev-vote-project-2"],
+  ["linh.nguyen@example.test", "dev-vote-project-3"],
   ["minh.tran@example.test", "dev-vote-project-1"],
   ["ha.le@example.test", "dev-vote-project-2"],
   ["quan.vo@example.test", "dev-vote-project-3"],

@@ -1,5 +1,5 @@
 // Tab bình chọn dự án trên /lich. Quyền ghi và giới hạn phiếu do backend kiểm tra.
-import { watchCollection, getVotingState, castProjectVote } from "../lib/firebase.js";
+import { watchCollection, getVotingState, castProjectVote, clearProjectVote } from "../lib/firebase.js";
 import { groupClass, groupMembers, topicLabel } from "../lib/groups.js";
 import { CLASSES } from "./course.js";
 
@@ -13,28 +13,13 @@ const el = (tag, cls, text) => {
 
 export function startStudentVoting(me) {
   if (!me?.email) return () => {};
-  let groups = [], topics = [], state = null, busy = false, ended = false, classFilter = "all";
+  let groups = [], topics = [], state = null, busy = false, ended = false;
   let groupError = "", topicError = "", refreshToken = 0;
   const stopGroups = watchCollection("groups", rows => { groups = rows; groupError = ""; render(); }, error => { groupError = error; render(); });
   const stopTopics = watchCollection("topics", rows => { topics = rows; topicError = ""; render(); }, error => { topicError = error; render(); });
 
   const topicOf = id => topics.find(topic => topic.id === id);
   const selectedGroup = () => groups.find(group => group.id === state?.votedGroupId);
-  const renderClassFilters = projects => {
-    const choices = [
-      { id: "all", label: "Tất cả" },
-      ...Object.entries(CLASSES).map(([id, cls]) => ({ id, label: cls.short })),
-    ];
-    $("voteClassFilters").replaceChildren(...choices.map(choice => {
-      const count = choice.id === "all" ? projects.length : projects.filter(group => groupClass(group) === choice.id).length;
-      const button = el("button", "vote-filter", choice.label);
-      button.type = "button";
-      button.setAttribute("aria-pressed", String(classFilter === choice.id));
-      button.append(el("span", "vote-filter-count", String(count)));
-      button.addEventListener("click", () => { classFilter = choice.id; render(); });
-      return button;
-    }));
-  };
   const statusText = () => {
     if (!state) return "Đang tải trạng thái bình chọn…";
     if (!state.open) return "Bình chọn hiện đang đóng";
@@ -48,37 +33,43 @@ export function startStudentVoting(me) {
     stateEl.classList.toggle("is-open", !!state?.open);
     stateEl.classList.toggle("is-closed", !!state && !state.open);
     $("voteOwnNote").hidden = !state?.myGroupId;
+    $("voteClear").hidden = !state?.votedGroupId;
+    $("voteClear").disabled = busy || !state?.open;
+    $("voteClearHint").hidden = !state?.votedGroupId || !!state?.open;
 
     const failure = groupError || topicError;
     if (failure) {
+      $("voteFilterRow").hidden = true;
       list.setAttribute("aria-busy", "false");
       list.replaceChildren(el("p", "vote-empty", "Chưa tải được danh sách dự án. Vui lòng tải lại trang."));
       return;
     }
     if (!state) {
+      $("voteFilterRow").hidden = true;
       list.setAttribute("aria-busy", "true");
+      return;
+    }
+    if (!CLASSES[state.classId]) {
+      $("voteFilterRow").hidden = true;
+      list.setAttribute("aria-busy", "false");
+      list.replaceChildren(el("p", "vote-empty", "Bạn chưa được xếp lớp nên chưa thể bình chọn dự án."));
       return;
     }
 
     const ownGroups = new Set(state.myGroupIds || [state.myGroupId].filter(Boolean));
-    const projects = groups.filter(group => !ownGroups.has(group.id))
+    const projects = groups.filter(group => groupClass(group) === state.classId && !ownGroups.has(group.id))
       .sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "vi", { numeric: true }));
-    $("voteFilterRow").hidden = projects.length === 0;
-    renderClassFilters(projects);
-    const visibleProjects = classFilter === "all" ? projects : projects.filter(group => groupClass(group) === classFilter);
+    $("voteFilterRow").hidden = false;
+    $("voteClassName").textContent = CLASSES[state.classId].short;
+    $("voteProjectCount").textContent = `${projects.length} dự án`;
     if (!projects.length) {
       list.setAttribute("aria-busy", "false");
-      list.replaceChildren(el("p", "vote-empty", "Chưa có dự án phù hợp để bình chọn."));
-      return;
-    }
-    if (!visibleProjects.length) {
-      list.setAttribute("aria-busy", "false");
-      list.replaceChildren(el("p", "vote-empty", `Lớp ${CLASSES[classFilter]?.short || "này"} hiện chưa có dự án để bình chọn.`));
+      list.replaceChildren(el("p", "vote-empty", `Lớp ${CLASSES[state.classId].short} chưa có dự án phù hợp để bình chọn.`));
       return;
     }
 
     list.setAttribute("aria-busy", "false");
-    list.replaceChildren(...visibleProjects.map(group => {
+    list.replaceChildren(...projects.map(group => {
       const chosen = group.id === state.votedGroupId;
       const card = el("article", `vote-card${chosen ? " is-selected" : ""}`);
       const top = el("div", "vote-card-top");
@@ -121,7 +112,8 @@ export function startStudentVoting(me) {
   }
 
   async function submitVote(groupId, groupName) {
-    if (busy || !state?.open || groupId === state.myGroupId) return;
+    const target = groups.find(group => group.id === groupId);
+    if (busy || !state?.open || !state?.classId || groupClass(target) !== state.classId || groupId === state.myGroupId) return;
     busy = true;
     $("voteFeedback").textContent = "Đang lưu bình chọn…";
     render();
@@ -131,9 +123,32 @@ export function startStudentVoting(me) {
       await refreshState();
     } catch (error) {
       console.error("Could not submit project vote", error);
-      $("voteFeedback").textContent = error?.code === "permission-denied"
-        ? "Bình chọn đã đóng hoặc không thể ghi nhận lựa chọn này. Trạng thái mới nhất đã được tải lại."
-        : "Chưa gửi được bình chọn. Vui lòng thử lại.";
+      $("voteFeedback").textContent = error?.code === "failed-precondition"
+        ? "Chỉ có thể bình chọn dự án cùng lớp của bạn khi phiên bình chọn đang mở."
+        : error?.code === "permission-denied"
+          ? "Bạn không có quyền gửi bình chọn. Trạng thái mới nhất đã được tải lại."
+          : "Chưa gửi được bình chọn. Vui lòng thử lại.";
+      await refreshState();
+    } finally {
+      busy = false;
+      render();
+    }
+  }
+
+  async function removeVote() {
+    if (busy || !state?.open || !state?.votedGroupId) return;
+    busy = true;
+    $("voteFeedback").textContent = "Đang bỏ bình chọn…";
+    render();
+    try {
+      await clearProjectVote();
+      $("voteFeedback").textContent = "Đã bỏ bình chọn. Bạn có thể chọn lại một dự án trong lớp mình.";
+      await refreshState();
+    } catch (error) {
+      console.error("Could not clear project vote", error);
+      $("voteFeedback").textContent = error?.code === "failed-precondition"
+        ? "Không thể bỏ bình chọn vì phiên bình chọn đã đóng. Trạng thái mới nhất đã được tải lại."
+        : "Chưa bỏ được bình chọn. Vui lòng thử lại.";
       await refreshState();
     } finally {
       busy = false;
@@ -142,6 +157,7 @@ export function startStudentVoting(me) {
   }
 
   const poll = setInterval(() => { if (!document.hidden) refreshState(); }, 30000);
+  $("voteClear").addEventListener("click", removeVote);
   refreshState();
   render();
   return () => {
@@ -149,5 +165,6 @@ export function startStudentVoting(me) {
     clearInterval(poll);
     stopGroups();
     stopTopics();
+    $("voteClear").removeEventListener("click", removeVote);
   };
 }

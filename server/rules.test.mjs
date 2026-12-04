@@ -40,6 +40,34 @@ const scan = (who, extra = {}) => ({
 });
 const denied = fn => assert.throws(fn, e => e.code === "permission-denied");
 
+test("bình chọn giới hạn trong lớp sinh viên; có thể bỏ phiếu khi phiên còn mở", () => {
+  const { core, store } = setup();
+  store.commit([
+    { col: "voteConfig", id: "config", data: { enabled: true, startAt: NOW - 1_000, endAt: NOW + 60_000 } },
+    { col: "groups", id: "modern-project", data: { classId: "modern", members: {} } },
+    { col: "groups", id: "harness-project", data: { classId: "harness", members: {} } },
+  ]);
+
+  assert.equal(core.votingState(student).classId, "modern");
+  assert.equal(core.castVote(student, { groupId: "modern-project" }).ok, true);
+  assert.equal(store.all("votes").length, 1);
+  assert.throws(() => core.castVote(student, { groupId: "harness-project" }), error => error.code === "failed-precondition");
+  assert.equal(core.clearVote(student).ok, true);
+  assert.equal(store.all("votes").length, 0);
+
+  assert.equal(core.castVote(crossStudent, { groupId: "harness-project" }).ok, true);
+  assert.throws(() => core.castVote(crossStudent, { groupId: "modern-project" }), error => error.code === "failed-precondition");
+  const unassigned = user("unassigned@example.test");
+  store.commit([{ col: "students", id: unassigned.email, data: { name: "Unassigned", email: unassigned.email } }]);
+  assert.equal(core.votingState(unassigned).classId, null);
+  assert.throws(() => core.castVote(unassigned, { groupId: "modern-project" }), error => error.code === "failed-precondition");
+
+  core.castVote(student, { groupId: "modern-project" });
+  store.commit([{ col: "voteConfig", id: "config", data: { enabled: true, startAt: NOW - 60_000, endAt: NOW - 1 } }]);
+  assert.throws(() => core.clearVote(student), error => error.code === "failed-precondition");
+  assert.equal(store.all("votes").length, 2);
+});
+
 test("sinh viên quét đúng mã thì ghi được, sai/hết hạn thì bị chặn", () => {
   const { core, store } = setup();
   denied(() => core.write(student, [scan(student, { token: "tok_wrongwrongwrong" })]));
