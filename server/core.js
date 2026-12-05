@@ -313,11 +313,18 @@ export function createCore(store, { now = () => Date.now() } = {}) {
   function courseSurveyResults(auth) {
     const email = String(auth?.email || "").toLowerCase(), teachers = store.get("attendance", "teachers") || {};
     if (auth?.emailVerified !== true || (!OWNERS.includes(email) && !(teachers.admins || []).map(x => String(x).toLowerCase()).includes(email))) throw deny();
-    const responses = store.all("courseSurveyResponses").map(([, response]) => ({
+    const studentsByKey = new Map(store.all("students").map(([studentEmail, student]) => [memberKey(studentEmail), {
+      name: String(student?.name || "").trim(),
+      studentId: String(student?.studentId || "").trim(),
+      email: String(studentEmail).toLowerCase(),
+    }]));
+    const responses = store.all("courseSurveyResponses").map(([key, response]) => ({
+      ...(studentsByKey.get(key) || { name: "", studentId: "", email: "" }),
       ratings: Object.fromEntries(SURVEY_RATING_KEYS.map(key => [key, response.ratings?.[key]])),
       mostUseful: cleanSurveyComment(response.mostUseful),
       improvement: cleanSurveyComment(response.improvement),
       comment: cleanSurveyComment(response.comment),
+      submittedAt: response.submittedAt ?? null,
     }));
     const averages = Object.fromEntries(SURVEY_RATING_KEYS.map(key => {
       const values = responses.map(response => response.ratings[key]).filter(value => Number.isInteger(value) && value >= 1 && value <= 5);

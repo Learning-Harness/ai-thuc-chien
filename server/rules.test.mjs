@@ -75,12 +75,20 @@ test("bình chọn giới hạn trong lớp sinh viên; có thể bỏ phiếu k
 test("sinh viên trong danh sách có thể gửi khảo sát dù chưa bình chọn", () => {
   const { core, store } = setup();
   const ratings = { content: 4, teaching: 5, practice: 4, overall: 5 };
+  store.commit([{ col: "students", id: student.email, data: { name: "Linh Nguyễn", studentId: "SE123456", email: student.email, classId: "modern" } }]);
 
   assert.equal(core.votingState(student).surveyRequired, false);
   assert.deepEqual(core.submitCourseSurvey(student, { ratings }), { ok: true, alreadySubmitted: false });
   assert.deepEqual(core.submitCourseSurvey(student, { ratings }), { ok: true, alreadySubmitted: true });
   assert.equal(store.all("votes").length, 0);
   denied(() => core.submitCourseSurvey(stranger, { ratings }));
+  denied(() => core.courseSurveyResults(student));
+  const report = core.courseSurveyResults(owner);
+  assert.deepEqual(
+    (({ name, studentId, email }) => ({ name, studentId, email }))(report.responses[0]),
+    { name: "Linh Nguyễn", studentId: "SE123456", email: student.email },
+  );
+  assert.deepEqual(report.responses[0].ratings, ratings);
 });
 
 test("sinh viên chỉ xem bảng xếp hạng khi admin bật; dữ liệu chỉ gồm tổng hợp theo nhóm", () => {

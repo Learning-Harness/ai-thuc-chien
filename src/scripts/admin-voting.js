@@ -1,6 +1,7 @@
 import { getCourseSurveyResults, getVotingResults, readDocument, saveDocument, watchCollection } from "../lib/firebase.js";
 import { fromLocalInput, toLocalInput } from "../lib/deadlines.js";
 import { groupClass } from "../lib/groups.js";
+import { downloadXlsx } from "../lib/xlsx.js";
 import { CLASSES } from "./course.js";
 
 const $ = id => document.getElementById(id);
@@ -284,7 +285,7 @@ export function startAdminVoting() {
     const textResponses = responses.map(response => ({
       values: surveyTextQuestions.map(question => ({ label: question.label, text: String(response?.[question.key] || "").trim() })).filter(item => item.text),
     })).filter(response => response.values.length);
-    $("voteSurveyCommentMeta").textContent = `${textResponses.length.toLocaleString("vi-VN")} phản hồi · không hiển thị tên hoặc email`;
+    $("voteSurveyCommentMeta").textContent = `${textResponses.length.toLocaleString("vi-VN")} phản hồi có góp ý · màn hình ẩn danh, file Excel có tên, MSSV và email`;
     $("voteSurveyNoComments").hidden = textResponses.length > 0;
     $("voteSurveyComments").replaceChildren(...textResponses.map(response => {
       const item = el("li");
@@ -321,24 +322,43 @@ export function startAdminVoting() {
     }
   };
 
-  const exportSurveyCsv = () => {
+  const exportSurveyXlsx = () => {
     const responses = Array.isArray(surveyResults?.responses) ? surveyResults.responses : [];
     if (!responses.length) return;
-    const headers = [...surveyQuestions.map(question => question.label), ...surveyTextQuestions.map(question => question.label)];
-    const cell = value => {
-      let text = String(value ?? "");
-      if (/^\s*[=+\-@]/.test(text)) text = `'${text}`;
-      return `"${text.replace(/"/g, '""')}"`;
+    const submittedAt = response => {
+      const milliseconds = Number(response?.submittedAt?.__ts ?? response?.submittedAt ?? 0);
+      return Number.isFinite(milliseconds) && milliseconds > 0
+        ? new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" }).format(new Date(milliseconds))
+        : "";
     };
-    const rows = [headers, ...responses.map(response => [
+    const ordered = [...responses].sort((a, b) => Number(b?.submittedAt?.__ts ?? b?.submittedAt ?? 0) - Number(a?.submittedAt?.__ts ?? a?.submittedAt ?? 0));
+    const now = new Date();
+    const today = `${String(now.getDate()).padStart(2, "0")}-${String(now.getMonth() + 1).padStart(2, "0")}-${now.getFullYear()}`;
+    const columns = [
+      { label: "STT", width: 7, center: true },
+      { label: "Họ tên", width: 25 },
+      { label: "MSSV", width: 16, center: true },
+      { label: "Email", width: 34 },
+      ...surveyQuestions.map(question => ({ label: question.label, width: 20, center: true })),
+      ...surveyTextQuestions.map(question => ({ label: question.label, width: question.key === "improvement" ? 42 : 36 })),
+      { label: "Gửi lúc", width: 20, center: true },
+    ];
+    const rows = ordered.map((response, index) => [
+      index + 1,
+      response?.name || "",
+      response?.studentId || "",
+      response?.email || "",
       ...surveyQuestions.map(question => response?.ratings?.[question.key] ?? ""),
       ...surveyTextQuestions.map(question => response?.[question.key] || ""),
-    ])];
-    const blob = new Blob(["\uFEFF", rows.map(row => row.map(cell).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = Object.assign(document.createElement("a"), { href: url, download: "learn-harness-survey.csv" });
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 0);
+      submittedAt(response),
+    ]);
+    downloadXlsx(`Phản hồi khảo sát Learn Harness (${today})`, [{
+      name: "Phản hồi",
+      title: "KHẢO SÁT KHÓA HỌC · LEARN HARNESS",
+      info: [["Số phản hồi", rows.length], ["Dữ liệu gồm", "Tên, MSSV, email, đánh giá và góp ý"], ["Xuất lúc", new Date().toLocaleString("vi-VN")]],
+      columns,
+      rows,
+    }]);
   };
 
   function render(result) {
@@ -512,7 +532,7 @@ export function startAdminVoting() {
   $("voteConfigForm").addEventListener("submit", onConfigSubmit);
   $("voteFinalForm").addEventListener("submit", onFinalSubmit);
   $("voteSurveyRefresh").addEventListener("click", onSurveyRefresh);
-  $("voteSurveyExport").addEventListener("click", exportSurveyCsv);
+  $("voteSurveyExport").addEventListener("click", exportSurveyXlsx);
 
   loadConfig();
   refresh();
@@ -535,6 +555,6 @@ export function startAdminVoting() {
     $("voteConfigForm").removeEventListener("submit", onConfigSubmit);
     $("voteFinalForm").removeEventListener("submit", onFinalSubmit);
     $("voteSurveyRefresh").removeEventListener("click", onSurveyRefresh);
-    $("voteSurveyExport").removeEventListener("click", exportSurveyCsv);
+    $("voteSurveyExport").removeEventListener("click", exportSurveyXlsx);
   };
 }
